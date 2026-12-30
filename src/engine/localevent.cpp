@@ -61,6 +61,7 @@
 
 #include "audio.h"
 #include "exception.h"
+#include "hd2d_api.h"
 #include "image.h"
 #include "logging.h"
 #include "render_processor.h"
@@ -434,6 +435,10 @@ namespace EventProcessing
             SDL_Event event;
 
             while ( SDL_PollEvent( &event ) ) {
+                if ( hd2d::handleEvent( event ) ) {
+                    continue;
+                }
+
                 // Most SDL events should be processed sequentially one event at a time, but for some
                 // event types, the processing of intermediate events may be skipped in order to gain
                 // overall event processing speed.

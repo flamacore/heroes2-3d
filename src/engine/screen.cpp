@@ -61,6 +61,7 @@
 #include <vita2d.h>
 #endif
 
+#include "hd2d_api.h"
 #include "image_palette.h"
 #include "logging.h"
 #include "math_tools.h"
@@ -386,6 +387,8 @@ namespace
                         }
                     }
                 }
+
+                hd2d::setKeyColors( _palette32Bit );
             }
             else if ( surface->format->BitsPerPixel == 8 ) {
                 _palette8Bit.resize( fheroes2::paletteSize );
@@ -814,7 +817,7 @@ namespace
 #else
     bool shouldUseFullscreenDesktopMode()
     {
-        return fheroes2::cursor().isSoftwareEmulation();
+        return hd2d::isActive() || fheroes2::cursor().isSoftwareEmulation();
     }
 
     std::optional<bool> isWindowInAnyDisplay( const fheroes2::ResolutionInfo & resolutionInfo, const fheroes2::Point & windowPos )
@@ -868,7 +871,7 @@ namespace
             else {
 #if defined( _WIN32 )
                 // We force fullscreen at desktop resolution for nearest scaling to disable hardware scaling of game resolution by the monitor.
-                if ( isNearestScaling() || fheroes2::cursor().isSoftwareEmulation() ) {
+                if ( isNearestScaling() || shouldUseFullscreenDesktopMode() ) {
                     flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
                 }
                 else {
@@ -1111,7 +1114,8 @@ namespace
                 _renderer = nullptr;
             }
 
-            if ( _window != nullptr ) {
+            // The 3D renderer keeps its window.
+            if ( _window != nullptr && !hd2d::isActive() ) {
                 // Let's collect needed info about previous setup
                 if ( !isFullScreen() ) {
                     SDL_GetWindowPosition( _window, &_prevWindowPos.x, &_prevWindowPos.y );
@@ -1134,6 +1138,13 @@ namespace
         void render( const fheroes2::Display & display, const fheroes2::Rect & roi ) override
         {
             if ( _surface == nullptr ) {
+                return;
+            }
+
+            if ( hd2d::isActive() ) {
+                // A part of it would be put into the surface's corner.
+                copyImageToSurface( display, _surface, { 0, 0, display.width(), display.height() } );
+                hd2d::show( _surface->pixels, _surface->w, _surface->h, _surface->pitch );
                 return;
             }
 
@@ -1199,7 +1210,7 @@ namespace
             if ( isFullScreen ) {
 #if defined( _WIN32 )
                 // We force fullscreen at desktop resolution for nearest scaling to disable hardware scaling of game resolution by the monitor.
-                if ( isNearestScaling() || fheroes2::cursor().isSoftwareEmulation() ) {
+                if ( isNearestScaling() || shouldUseFullscreenDesktopMode() ) {
                     flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
                 }
                 else {
@@ -1218,8 +1229,13 @@ namespace
                 _prevWindowPos = { SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED };
             }
 
-            _window = SDL_CreateWindow( System::encLocalToUTF8( _previousWindowTitle ).c_str(), _prevWindowPos.x, _prevWindowPos.y, resolutionInfo.screenWidth,
-                                        resolutionInfo.screenHeight, flags );
+            if ( _window != nullptr ) {
+                SDL_SetWindowSize( _window, resolutionInfo.screenWidth, resolutionInfo.screenHeight );
+            }
+            else {
+                _window = SDL_CreateWindow( System::encLocalToUTF8( _previousWindowTitle ).c_str(), _prevWindowPos.x, _prevWindowPos.y, resolutionInfo.screenWidth,
+                                            resolutionInfo.screenHeight, flags );
+            }
             if ( _window == nullptr ) {
                 ERROR_LOG( "Failed to create an application window of " << resolutionInfo.screenWidth << " x " << resolutionInfo.screenHeight
                                                                         << " size. The error: " << SDL_GetError() )
@@ -1228,6 +1244,13 @@ namespace
             }
 
             _syncFullScreen();
+
+            if ( hd2d::attach( _window, resolutionInfo.gameWidth, resolutionInfo.gameHeight ) ) {
+                _surface = SDL_CreateRGBSurface( 0, resolutionInfo.gameWidth, resolutionInfo.gameHeight, 32, 0, 0, 0, 0 );
+                _createPalette();
+                _toggleMouseCaptureMode();
+                return _surface != nullptr && _retrieveWindowInfo();
+            }
 
             bool isPaletteModeSupported = false;
 
@@ -1611,6 +1634,7 @@ namespace fheroes2
         _postprocessing = nullptr;
 
         _cursor.reset();
+        hd2d::detach();
         _engine->clear();
         _engine.reset();
         clear();

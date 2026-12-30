@@ -30,6 +30,7 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <optional>
 #include <ostream>
 #include <type_traits>
 
@@ -41,6 +42,7 @@
 #include "game_delays.h"
 #include "game_interface.h"
 #include "ground.h"
+#include "hd2d_map.h"
 #include "heroes.h"
 #include "icn.h"
 #include "interface_base.h"
@@ -407,6 +409,11 @@ void Interface::GameArea::DrawTile( fheroes2::Image & dst, const fheroes2::Image
 
 void Interface::GameArea::Redraw( fheroes2::Image & dst, int flag, bool isPuzzleDraw ) const
 {
+    if ( !isPuzzleDraw && !_interface.isEditor() && hd2d::drawMap( *this, dst, flag ) ) {
+        updateObjectAnimationInfo();
+        return;
+    }
+
     const fheroes2::Rect & tileROI = GetVisibleTileROI();
 
     int32_t maxX = tileROI.x + tileROI.width;
@@ -1137,7 +1144,11 @@ void Interface::GameArea::QueueEventProcessing()
     const fheroes2::Point tilePos( ( tileOffset.x / fheroes2::tileWidthPx ) * fheroes2::tileWidthPx - _topLeftTileOffset.x + _windowROI.x,
                                    ( tileOffset.y / fheroes2::tileWidthPx ) * fheroes2::tileWidthPx - _topLeftTileOffset.y + _windowROI.x );
 
-    const fheroes2::Rect tileROI( tilePos.x, tilePos.y, fheroes2::tileWidthPx, fheroes2::tileWidthPx );
+    fheroes2::Rect tileROI( tilePos.x, tilePos.y, fheroes2::tileWidthPx, fheroes2::tileWidthPx );
+    if ( hd2d::getTileAt( _windowROI, mousePosition ) ) {
+        // In 3D a tile isn't a square on the screen.
+        tileROI = { mousePosition.x - fheroes2::tileWidthPx / 2, mousePosition.y - fheroes2::tileWidthPx / 2, fheroes2::tileWidthPx, fheroes2::tileWidthPx };
+    }
 
     if ( le.MouseClickLeft( tileROI ) ) {
         _interface.mouseCursorAreaClickLeft( index );
@@ -1202,6 +1213,10 @@ void Interface::GameArea::SetCenterInPixels( const fheroes2::Point & point )
 
 int32_t Interface::GameArea::GetValidTileIdFromPoint( const fheroes2::Point & point ) const
 {
+    if ( const std::optional<int32_t> tileId = hd2d::getTileAt( _windowROI, point ) ) {
+        return *tileId;
+    }
+
     const fheroes2::Point offset = getInternalPosition( point );
     if ( offset.x < 0 || offset.y < 0 )
         return -1;

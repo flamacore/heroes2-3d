@@ -618,6 +618,13 @@ void Audio::Init()
 {
     const std::scoped_lock<std::recursive_mutex> lock( audioMutex );
 
+#if defined( HD2D_TEST )
+    if ( getenv( "HD2D_TEST" ) != nullptr ) {
+        // Hidden tests are silent. The dummy driver of SDL still opens the MIDI device.
+        return;
+    }
+#endif
+
     if ( isInitialized ) {
         // If this assertion blows up you are trying to initialize an already initialized system.
         assert( 0 );

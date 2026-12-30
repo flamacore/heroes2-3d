@@ -120,6 +120,13 @@ namespace
     }
 }
 
+#if defined( HD2D_TEST )
+namespace hd2d
+{
+    bool startTestMap();
+}
+#endif
+
 void Game::runMainGameLoop()
 {
     fheroes2::showTeamInfo();
@@ -132,6 +139,12 @@ void Game::runMainGameLoop()
     const fheroes2::Point windowPosAtStartup{ Settings::Get().getSavedWindowPos() };
 
     fheroes2::GameMode result = fheroes2::GameMode::MAIN_MENU;
+
+#if defined( HD2D_TEST )
+    if ( hd2d::startTestMap() ) {
+        result = fheroes2::GameMode::START_GAME;
+    }
+#endif
 
     bool exit = false;
 

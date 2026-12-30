@@ -1,0 +1,15 @@
+// What the game's own side (src/fheroes2/hd2d) hangs into the renderer's.
+#pragma once
+#include "win.h"
+#include "scene.h"
+union SDL_Event;
+namespace hd {
+struct Host {
+	std::function<void()> redraw; // the 3D picture was switched on or off: the game has to draw its screen again
+	std::function<void(std::vector<uint32_t>&, int, int)> arrange; // a battle or a town is on: the game's picture gets another layout, the interface at the edges, the key colour elsewhere
+	std::function<bool(SDL_Event&, int, int)> mouse; // the mouse at a point of our picture: may change it to where the game has what's there; true: it was the camera's
+};
+extern Host g_host;
+bool test_event(const SDL_Event& e);        // test.cpp
+bool menu_event(const SDL_Event& e, int x, int y);
+}

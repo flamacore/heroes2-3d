@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 3D renderer (src\hd2d, src\fheroes2\hd2d). Needs 64 bits; without it the calls in hd2d_api.h are empty.
+     /p:HD2DTest=1 builds the one that tools\hd2d\h2.py runs, into build\test. -->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="'$(HD2DTest)'=='1'">
+    <OutDir>$(MSBuildThisFileDirectory)..\..\build\test\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)..\..\build\test\obj\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>src\hd2d;src\fheroes2\hd2d;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(Platform)'=='x64'">HD2D;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(HD2DTest)'=='1'">HD2D_TEST;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Condition="'$(HD2DTest)'=='1'">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <Link Condition="'$(HD2DTest)'=='1'">
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+    <Link Condition="'$(Platform)'=='x64'">
+      <AdditionalDependencies>opengl32.lib;gdi32.lib;user32.lib;winmm.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(Platform)'=='x64'">
+    <HD2DFile Include="src\hd2d\*.cpp" />
+    <HD2DFile Include="src\thirdparty\imgui\*.cpp" />
+    <ClCompile Include="@(HD2DFile)">
+      <AdditionalIncludeDirectories>src\thirdparty;src\thirdparty\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>Level3</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+      <SDLCheck>false</SDLCheck>
+      <DisableSpecificWarnings>4244;4267;4305;4996;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+    <ClCompile Include="src\fheroes2\hd2d\*.cpp" />
+  </ItemGroup>
+</Project>
