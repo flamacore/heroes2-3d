@@ -118,6 +118,11 @@ Settings::Settings()
     _gameOptions.SetModes( GAME_BATTLE_SHOW_MOVE_SHADOW );
     _gameOptions.SetModes( GAME_BATTLE_AUTO_RESOLVE );
 
+#if defined( HD2D )
+    // The 3D picture moves all the time: without it, it would tear.
+    _gameOptions.SetModes( GAME_RENDER_VSYNC );
+#endif
+
     _editorOptions.SetModes( EDITOR_ANIMATION );
 
     if ( System::isHandheldDevice() ) {

@@ -29,6 +29,7 @@
 #include "game_assets.h"
 #include "game_hotkeys.h"
 #include "game_mainmenu_ui.h"
+#include "hd2d_api.h"
 #include "icn.h"
 #include "image.h"
 #include "localevent.h"
@@ -52,6 +53,7 @@ namespace
         ScreenScalingType,
         VSync,
         SystemInfo,
+        Settings3D,
         Exit
     };
 
@@ -64,6 +66,10 @@ namespace
     const fheroes2::Rect vSyncRoi{ fheroes2::twoOptionsOffsetX, fheroes2::optionsOffsetY + fheroes2::optionsStepY, fheroes2::optionIconSize, fheroes2::optionIconSize };
     const fheroes2::Rect systemInfoRoi{ fheroes2::twoOptionsOffsetX + fheroes2::twoOptionsStepX, fheroes2::optionsOffsetY + fheroes2::optionsStepY,
                                         fheroes2::optionIconSize, fheroes2::optionIconSize };
+
+    // With the settings of the 3D renderer there are three options in the second row too.
+    const fheroes2::Point secondRow{ 0, fheroes2::optionsStepY };
+    const fheroes2::Rect settings3DRoi{ screenScalingTypeRoi + secondRow };
 
     void drawResolution( const fheroes2::Rect & optionRoi )
     {
@@ -124,6 +130,15 @@ namespace
         fheroes2::drawOption( optionRoi, image, _( "System Info" ), isSystemInfoDisplayed ? _( "On" ) : _( "Off" ), fheroes2::UiOptionTextWidth::TWO_ELEMENTS_ROW );
     }
 
+    void drawSettings3D( const fheroes2::Rect & optionRoi )
+    {
+        fheroes2::Sprite image = Assets::getImage( ICN::EMPTY_OPTION_ICON_BACKGROUND, 0 );
+        const fheroes2::Text info( _( "3D" ), fheroes2::FontType( fheroes2::FontSize::NORMAL, fheroes2::FontColor::YELLOW ) );
+        info.draw( ( image.width() - info.width() ) / 2, ( image.height() - info.height() ) / 2, image );
+
+        fheroes2::drawOption( optionRoi, image, _( "3D Graphics" ), _( "Settings" ), fheroes2::UiOptionTextWidth::THREE_ELEMENTS_ROW );
+    }
+
     void drawScreenScalingTypeOptions( const fheroes2::Rect & optionRoi, const bool isScreenScalingTypeNearest )
     {
         if ( isScreenScalingTypeNearest ) {
@@ -156,15 +171,21 @@ namespace
         const fheroes2::Rect windowResolutionRoi( resolutionRoi + windowRoi.getPosition() );
         const fheroes2::Rect windowModeRoi( modeRoi + windowRoi.getPosition() );
         const fheroes2::Rect windowScreenScalingTypeRoi( screenScalingTypeRoi + windowRoi.getPosition() );
-        const fheroes2::Rect windowVSyncRoi( vSyncRoi + windowRoi.getPosition() );
-        const fheroes2::Rect windowSystemInfoRoi( systemInfoRoi + windowRoi.getPosition() );
+        const bool has3D = hd2d::isActive();
+        const fheroes2::Rect windowVSyncRoi( ( has3D ? resolutionRoi + secondRow : vSyncRoi ) + windowRoi.getPosition() );
+        const fheroes2::Rect windowSystemInfoRoi( ( has3D ? modeRoi + secondRow : systemInfoRoi ) + windowRoi.getPosition() );
+        const fheroes2::Rect windowSettings3DRoi( settings3DRoi + windowRoi.getPosition() );
 
-        const auto drawOptions = [&conf, &windowResolutionRoi, &windowModeRoi, &windowScreenScalingTypeRoi, &windowVSyncRoi, &windowSystemInfoRoi]() {
+        const auto drawOptions = [&conf, &windowResolutionRoi, &windowModeRoi, &windowScreenScalingTypeRoi, &windowVSyncRoi, &windowSystemInfoRoi, &windowSettings3DRoi,
+                                  has3D]() {
             drawResolution( windowResolutionRoi );
             drawMode( windowModeRoi );
             drawScreenScalingTypeOptions( windowScreenScalingTypeRoi, conf.isScreenScalingTypeNearest() );
             drawVSync( windowVSyncRoi );
             drawSystemInfo( windowSystemInfoRoi );
+            if ( has3D ) {
+                drawSettings3D( windowSettings3DRoi );
+            }
         };
 
         drawOptions();
@@ -195,6 +216,9 @@ namespace
             if ( le.MouseClickLeft( windowSystemInfoRoi ) ) {
                 return SelectedWindow::SystemInfo;
             }
+            if ( has3D && le.MouseClickLeft( windowSettings3DRoi ) ) {
+                return SelectedWindow::Settings3D;
+            }
 
             if ( le.isMouseRightButtonPressedInArea( windowResolutionRoi ) ) {
                 fheroes2::showStandardTextMessage( _( "Select Game Resolution" ), _( "Change the resolution of the game." ), 0 );
@@ -213,6 +237,9 @@ namespace
             }
             if ( le.isMouseRightButtonPressedInArea( windowSystemInfoRoi ) ) {
                 fheroes2::showStandardTextMessage( _( "System Info" ), _( "Show extra information such as FPS and current time." ), 0 );
+            }
+            else if ( has3D && le.isMouseRightButtonPressedInArea( windowSettings3DRoi ) ) {
+                fheroes2::showStandardTextMessage( _( "3D Graphics" ), _( "Change the camera, the light, the water and everything else of the 3D picture." ), 0 );
             }
             else if ( le.isMouseRightButtonPressedInArea( buttonOk.area() ) ) {
                 fheroes2::showStandardTextMessage( _( "Okay" ), _( "Exit this menu." ), 0 );
@@ -284,6 +311,10 @@ namespace fheroes2
             case SelectedWindow::SystemInfo:
                 conf.setSystemInfo( !conf.isSystemInfoEnabled() );
                 saveConfiguration = true;
+                windowType = SelectedWindow::Configuration;
+                break;
+            case SelectedWindow::Settings3D:
+                hd2d::openSettings();
                 windowType = SelectedWindow::Configuration;
                 break;
             default:

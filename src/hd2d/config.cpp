@@ -13,7 +13,6 @@ Config cfg;
 const Opt OPTS[] = {
 	H("Picture"),
 	I(on, "HD picture", "Off: the game's own flat picture (Ctrl+Shift+O switches)", 0, 1, nullptr),
-	I(vsync, "V-sync", nullptr, 0, 1, nullptr),
 	I(fps_limit, "FPS limit", "0: none. Ctrl+click to type a number", 0, 500, nullptr),
 	I(background_fps, "FPS in the background", "While another program is in front; 0: as in front. Minimized the game draws nothing", 0, 120, nullptr),
 	I(clear_text, "Clearer text", "Improves bitmap interface scaling, settings text and creature counts.", 0, 1, nullptr),
@@ -84,7 +83,6 @@ const Opt OPTS[] = {
 	H("Light and shadow"),
 	F(sun, "Sunlight", "0: night, only fires, magic and lamps give light", 0, 2),
 	F(sky, "Sky light", "What the sun doesn't reach: lower for darker shadows, higher for a bright night", 0, 3),
-	F(underground, "Underground darkness", "Battles in caves. 0: as bright as above ground, 1: a dim cave, more: darker still, and fires, magic and lava stand out", 0, 3),
 	F(sun_elevation, "Sun height", nullptr, 10, 85),
 	F(sun_azimuth, "Sun direction", "Clockwise from the top of the map", 0, 360),
 	I(shadows, "Sun shadows", nullptr, 0, 2, "Off\0Medium\0High\0"),

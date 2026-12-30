@@ -167,4 +167,6 @@ void dimKeyColors(std::vector<uint8_t>& palette, const uint8_t alpha)
 	}
 }
 bool handleEvent(SDL_Event& event) { return s_active && on_event(event); }
+void openSettings() { menu_open(true); }
+void setVSync(const bool enable) { cfg.vsync = enable; }
 }

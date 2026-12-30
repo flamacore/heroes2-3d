@@ -35,6 +35,9 @@ namespace hd2d
     void dimKeyColors( std::vector<uint8_t> & palette, const uint8_t alpha );
     // An event of the window: the mouse gets its place in the game's picture; true: it was meant for us.
     bool handleEvent( SDL_Event & event );
+    // Opens the window with our settings.
+    void openSettings();
+    void setVSync( const bool enable );
 
     // What is drawn on this image is told to us as well: the field of a battle.
     extern const fheroes2::Image * recordedImage;
@@ -75,6 +78,16 @@ namespace hd2d
     inline bool handleEvent( SDL_Event & /* event */ )
     {
         return false;
+    }
+
+    inline void openSettings()
+    {
+        // Do nothing.
+    }
+
+    inline void setVSync( const bool /* enable */ )
+    {
+        // Do nothing.
     }
 
     constexpr const fheroes2::Image * recordedImage = nullptr;

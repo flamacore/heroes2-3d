@@ -5,7 +5,7 @@ struct Config {
 	int town_light = 0; // weekly, day, evening
 	float nr_stability = 0;
 	int on = 1;               // off: the game's own picture
-	int vsync = 1;
+	int vsync = 1;                // (the game's own setting)
 	int fps_limit = 0, background_fps = 30; // 0: none
 	int dynamic_fps = 0;      // the 3D resolution goes down until the graphics card manages this; 0: off
 	int perf_overlay = 0;

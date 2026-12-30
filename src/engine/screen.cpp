@@ -1053,6 +1053,7 @@ namespace
         void setVSync( const bool enable ) override
         {
             _isVSyncEnabled = enable;
+            hd2d::setVSync( enable );
 
             if ( _renderer == nullptr ) {
                 return;
