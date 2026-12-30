@@ -86,6 +86,7 @@ static bool on_event(SDL_Event& e)
 			return true;
 		}
 		if (ctrl && shift && k.sym == SDLK_f) { if (!e.key.repeat) cfg.fog_smoke = (cfg.fog_smoke + 1) % 3, config_save(); return true; }
+		if (ctrl && shift && k.sym == SDLK_r) { if (!e.key.repeat && g_host.reveal) g_host.reveal(); return true; }
 		if (k.sym == SDLK_F11 && !g_menu) { if (!e.key.repeat) screenshot(); return true; }
 		break;
 	}

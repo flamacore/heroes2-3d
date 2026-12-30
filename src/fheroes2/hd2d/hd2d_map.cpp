@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "color.h"
 #include "game.h"
 #include "game_assets.h"
 #include "game_interface.h"
@@ -34,8 +35,10 @@
 #include "monster.h"
 #include "monster_anim.h"
 #include "mp2.h"
+#include "players.h"
 #include "route.h"
 #include "screen.h"
+#include "settings.h"
 #include "skill.h"
 #include "spell.h"
 #include "til.h"
@@ -43,6 +46,7 @@
 #include "world.h"
 
 #include "config.h"
+#include "host.h"
 
 namespace
 {
@@ -918,6 +922,44 @@ namespace
         }
     };
 
+    // Keeps the view near the map, but with the hero in its middle at the place where the game last had them there.
+    void placeCamera( hd::Camera & camera, const uint32_t mapId )
+    {
+        static struct
+        {
+            uint32_t mapId{ 0 };
+            float x{ 0 };
+            float y{ 0 };
+            float heroX{ 0 };
+            float heroY{ 0 };
+        } home;
+
+        const float x = camera.tx;
+        const float y = camera.ty;
+        if ( const Heroes * hero = Interface::GetFocusHeroes(); hero != nullptr ) {
+            const fheroes2::Point tile = Maps::GetPoint( hero->GetIndex() );
+            const fheroes2::Point shift = hero->getCurrentPixelOffset();
+            const float heroX = static_cast<float>( tile.x * tileSize + tileSize / 2 + shift.x );
+            const float heroY = static_cast<float>( tile.y * tileSize + tileSize / 2 + shift.y );
+            // The game puts a chosen hero exactly in the middle. While walking they may be a few steps apart. Farther away it isn't following this hero.
+            const float reach = hero->isMoveEnabled() ? 48.0F : 1.0F;
+            if ( std::fabs( x - heroX ) < reach && std::fabs( y - heroY ) < reach ) {
+                home = { mapId, x, y, heroX, heroY };
+            }
+        }
+
+        const float room = std::clamp( hd::cfg.edge_room, 0.0F, 1.0F );
+        hd::Camera atHome = camera;
+        hd::camera_edges( camera, world.w(), world.h(), room );
+        if ( hd::cfg.hero_center != 0 && home.mapId == mapId ) {
+            atHome.tx = home.x;
+            atHome.ty = home.y;
+            hd::camera_edges( atHome, world.w(), world.h(), room );
+            camera.tx = hd::camera_held( x, camera.tx, home.x, atHome.tx, home.heroX );
+            camera.ty = hd::camera_held( y, camera.ty, home.y, atHome.ty, home.heroY );
+        }
+    }
+
     std::shared_ptr<hd::World> gatherScene( const Interface::GameArea & area, const int flags )
     {
         const Ground & ground = getGround();
@@ -942,7 +984,7 @@ namespace
 
         const float height = hd::land_height( ground.data->land[0], static_cast<float>( center.x ), static_cast<float>( center.y ) );
         hd::Camera camera = hd::camera_for( static_cast<float>( center.x ), static_cast<float>( center.y ), height, scene->rw, scene->rh );
-        hd::camera_edges( camera, world.w(), world.h() );
+        placeCamera( camera, ground.data->id );
         scene->cx = camera.tx;
         scene->cy = camera.ty;
 
@@ -970,8 +1012,25 @@ namespace
 
 namespace hd2d
 {
+    void revealMap()
+    {
+        const Player * player = Settings::Get().GetPlayers().GetCurrent();
+        if ( player == nullptr || !player->isControlHuman() ) {
+            return;
+        }
+
+        const PlayerColorsSet colors = Players::GetPlayerFriends( player->GetColor() );
+        for ( int32_t i = 0; i < world.w() * world.h(); ++i ) {
+            world.getTile( i ).ClearFog( colors );
+        }
+        Interface::GameArea::updateMapFogDirections();
+        Interface::AdventureMap::Get().setRedraw( Interface::REDRAW_GAMEAREA | Interface::REDRAW_RADAR );
+    }
+
     bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags, const bool isEditor )
     {
+        hd::g_host.reveal = revealMap;
+
         if ( isEditor || !isActive() || !hd::cfg.on || &output != &fheroes2::Display::instance() || ( flags & Interface::LEVEL_TOWNS ) != 0 ) {
             shownWorld.reset();
             return false;

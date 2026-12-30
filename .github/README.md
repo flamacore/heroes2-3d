@@ -74,6 +74,7 @@ The first version. What is in it:
 | **Ctrl+O** | all settings of the 3D picture; also under *System Options > Graphics* |
 | **Ctrl+Shift+O** | switches between the original picture and the 3D one |
 | **Ctrl+Shift+F** | what covers the unexplored: smoke, stars or plain black |
+| **Ctrl+Shift+R** | reveals the whole map, for testing |
 | **F4** | full screen and back |
 | **Mouse wheel** | zoom, on the map and in battles |
 | **Middle mouse button** | turns the view in battles; twice puts it back |

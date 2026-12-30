@@ -22,6 +22,9 @@ namespace hd2d
     // Hands over what is in sight and leaves room for it in the picture. False: the map is to be drawn as always.
     bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags, const bool isEditor );
 
+    // The player whose turn it is sees all of the map: for testing, Ctrl+Shift+R.
+    void revealMap();
+
     // The tile under a point of the screen, -1: none. Nothing: ask the flat map.
     std::optional<int32_t> getTileAt( const fheroes2::Rect & roi, const fheroes2::Point & point );
 

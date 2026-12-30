@@ -26,6 +26,7 @@
 #include "game_interface.h"
 #include "ground.h"
 #include "hd2d_battle.h"
+#include "hd2d_map.h"
 #include "heroes.h"
 #include "interface_gamearea.h"
 #include "kingdom.h"
@@ -63,11 +64,7 @@ namespace hd
             return "ok";
         }
         if ( command == "reveal" ) {
-            for ( int32_t i = 0; i < world.w() * world.h(); ++i ) {
-                world.getTile( i ).ClearFog( Players::HumanColors() );
-            }
-            Interface::GameArea::updateMapFogDirections();
-            Interface::AdventureMap::Get().setRedraw( Interface::REDRAW_ALL );
+            hd2d::revealMap();
             return "ok";
         }
         if ( command == "map" ) {
@@ -76,6 +73,30 @@ namespace hd
             for ( const Heroes * hero : world.GetKingdom( Settings::Get().CurrentColor() ).GetHeroes() ) {
                 output << ", " << hero->GetName() << " " << hero->GetCenter().x << "," << hero->GetCenter().y;
             }
+            return output.str();
+        }
+        if ( command == "hero" ) {
+            // hero [X Y]: puts the hero with the focus there. Where is it on the screen (0.5: middle), and the middle of the game's view.
+            Heroes * hero = Interface::GetFocusHeroes();
+            if ( hero == nullptr ) {
+                return "no hero";
+            }
+            if ( fheroes2::Point tile; input >> tile.x >> tile.y ) {
+                hero->Move2Dest( Maps::GetIndexFromAbsPoint( tile ) );
+                Interface::AdventureMap::Get().SetFocus( hero, false );
+                Interface::AdventureMap::Get().setRedraw( Interface::REDRAW_ALL );
+            }
+            const Camera camera = hd_camera();
+            const fheroes2::Point tile = hero->GetCenter();
+            const fheroes2::Point shift = hero->getCurrentPixelOffset();
+            const fheroes2::Point center = Interface::AdventureMap::Get().getGameArea().getCurrentCenterInPixels();
+            float u = 0;
+            float v = 0;
+            float distance = 0;
+            camera_project( camera, static_cast<float>( tile.x * 32 + 16 + shift.x ), static_cast<float>( tile.y * 32 + 16 + shift.y ), camera.tz, u, v, distance );
+            std::ostringstream output;
+            output << tile.x << " " << tile.y << " " << u << " " << v << " " << center.x << " " << center.y << " " << camera.tx << " " << camera.ty << " "
+                   << hero->isMoveEnabled();
             return output.str();
         }
         if ( command == "learn" ) {

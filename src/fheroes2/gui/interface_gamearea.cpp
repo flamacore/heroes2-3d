@@ -42,6 +42,7 @@
 #include "game_delays.h"
 #include "game_interface.h"
 #include "ground.h"
+#include "hd2d_api.h"
 #include "hd2d_map.h"
 #include "heroes.h"
 #include "icn.h"
@@ -349,7 +350,10 @@ void Interface::GameArea::SetAreaPosition( int32_t x, int32_t y, int32_t w, int3
     _windowROI = { x, y, w, h };
     const fheroes2::Size worldSize( world.w() * fheroes2::tileWidthPx, world.h() * fheroes2::tileWidthPx );
 
-    if ( worldSize.width > w ) {
+    // In 3D the camera can be close to a small map, too, so it has to move over it.
+    const bool isFree = hd2d::isActive() && !_interface.isEditor();
+
+    if ( worldSize.width > w || isFree ) {
         _minLeftOffset = -( w / 2 ) - fheroes2::tileWidthPx / 2;
         _maxLeftOffset = worldSize.width - w / 2;
     }
@@ -358,7 +362,7 @@ void Interface::GameArea::SetAreaPosition( int32_t x, int32_t y, int32_t w, int3
         _maxLeftOffset = _minLeftOffset;
     }
 
-    if ( worldSize.height > h ) {
+    if ( worldSize.height > h || isFree ) {
         _minTopOffset = -( h / 2 ) - fheroes2::tileWidthPx / 2;
         _maxTopOffset = worldSize.height - h / 2;
     }
