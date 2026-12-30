@@ -38,7 +38,7 @@ jobs:
     - name: Release
       run: |
         gh release view newest > /dev/null 2>&1 || gh release create newest --prerelease --target 3d --title "Newest build" \
-          --notes "Built by GitHub after every change, and not tested by hand. If you want the version I played with, take the latest release."
+          --notes "Built by GitHub after every change, and not tested by hand. The latest release is the tested one."
         gh release upload newest build/heroes2-3d.zip --clobber
   msvc:
     name: MSVC
