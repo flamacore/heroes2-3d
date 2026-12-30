@@ -385,6 +385,7 @@ in vec3 v_w;
 in vec3 v_n;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
+uniform float u_bright; // 1: snow, sand
 layout(binding = 4) uniform sampler2D u_hexes; // 11 x 9: can be reached, under the mouse, marked, the grid
 void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 {
@@ -408,8 +409,11 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 	float rim = s.r * (1.0 - ns.r), over = s.g * (1.0 - ns.g);
 	float line = (1.0 - smoothstep(0.35, 0.35 + max(px * 1.2, 0.5), best)) * s.a, glow = exp(-max(best, 0.0) / 4.5), in_ = smoothstep(0.0, 1.0, best);
 	vec3 gold = vec3(1.0, 0.86, 0.52), pale = vec3(0.86, 0.92, 0.66);
-	c = mix(c, pale * (0.35 + 0.65 * dot(c, vec3(0.35))) * 1.25, line * 0.34 * u_fight.z);
-	c = mix(c, c * 1.10 + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);
+	float snow = u_bright, edge = 0.75 * exp(-max(best, 0.0) / 1.1) + 0.30 * exp(-max(best, 0.0) / 6.0), z = min(u_fight.z, 1.5); // on bright ground nothing shines: there it's all darker
+	c = mix(c, mix(pale * (0.35 + 0.65 * dot(c, vec3(0.35))) * 1.25, vec3(0.26, 0.30, 0.13), snow), line * mix(0.34, 0.45, snow) * u_fight.z);
+	c = mix(c, c * vec3(1.0, 0.92, 0.74), s.r * in_ * snow * z * 0.6), c = mix(c, vec3(0.46, 0.27, 0.05), min(rim * in_ * snow * z * edge, 1.0)), c = mix(c, c * vec3(0.72, 0.62, 0.45), min((s.g * 0.5 + over * edge) * in_ * snow, 1.0));
+	gold *= 1.0 - 0.85 * snow;
+	c = mix(c, c * (1.10 - 0.10 * snow) + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);
 	c = mix(c, c * 1.18 + 0.02, s.g * in_), e += vec3(1.0, 0.93, 0.74) * in_ * (over * (0.9 * exp(-max(best, 0.0) / 1.3) + 0.42 * exp(-max(best, 0.0) / 7.0)) + s.g * 0.05);
 	e += vec3(0.35, 0.6, 1.0) * s.b * in_ * (0.06 + 0.4 * glow);
 }

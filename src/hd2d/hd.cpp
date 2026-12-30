@@ -706,6 +706,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			if (V3 d = o.p - l.p; dot(d, d) < .06f * (o.r + l.r) * (o.r + l.r)) { o.c = o.c + l.c * .35f, o.r = std::max({ o.r, l.r, std::min(o.r * 1.03f, l.r * 1.4f) }); return; } // (no endless growth, where there are many)
 		s_lights.push_back(l);
 	};
+	Light torch = {}; // the hero's
 	for (size_t i = 0; i < b.spr.size(); i++) {
 		const Spr& s = b.spr[i];
 		float X = s.x, Y = s.y, AX = s.ax, AY = s.ay;
@@ -761,8 +762,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			clouds.push_back({ from_view(q * (1 - (v.r0 + 4) / std::max(q.z, 100.f))), q.z, (float)(s.uid * 37 % 101) * .173f, &v }); // (just before the picture)
 			if (h.lights > 0 && h.volcano_glow > 0) light(from_view(q) + V3{ 0, 12, 10 }, 60 + v.r0 * 12, V3{ 1.f, .36f, .10f } * (h.volcano_glow * (.9f + .35f * night) * (.9f + .1f * sinf(time * 7 + i))));
 		}
-		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) light({ X + 80, Y - 26, land_height(land, X + 80, Y - 32) + 60 }, 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night)); // a torch
+		if (s.fx & FX_ACTIVE && s.type == 0x22 && (under || night > .1f) && h.lights > 0 && !(s.uid & 1)) torch = { to_view({ X + 80, Y - 26, land_height(land, X + 80, Y - 32) + 60 }), 330, V3{ 1.f, .74f, .42f } * (under ? 1.5f : 1.5f * night) };
 	}
+	if (torch.p.z > 0) s_lights.push_back(torch); // (never one with a flame it passes: it would stay behind there)
 	// Track emissive clusters by building and local cell. A change in one flame
 	// must not reset the phases of all the lights drawn after it.
 	struct TownEmitter { GlowHistory glow; bool seen; };
@@ -993,6 +995,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glBindTextureUnit(5, s_comp.high);
 	};
 	relief(p_ground, true);
+	glUniform1f(L(p_ground, "u_bright"), b.map->ground == T_SNOW || b.map->ground == T_SAND ? 1.f : 0.f);
 	glUniform4f(L(p_ground, "u_fight"), (float)b.map->ox, (float)b.map->oy, h.battle_hexes, !fight ? 0.f : b.map->special == 6 ? 2.f : 1.f);
 	if (fight) {
 		static float s[HEX_W * HEX_H][4];

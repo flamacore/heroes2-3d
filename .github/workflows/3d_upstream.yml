@@ -1,0 +1,41 @@
+# Once a week: what is new in ihhub/fheroes2 goes into this fork, if it merges and still builds. If not, the run fails and GitHub writes an e-mail.
+# The secret SYNC_KEY is a deploy key of this repository: GitHub's own token may not push changes of upstream's workflows.
+name: Upstream
+on:
+  schedule:
+  - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  merge:
+    if: github.repository != 'ihhub/fheroes2'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        ssh-key: ${{ secrets.SYNC_KEY }}
+    - name: Merge
+      id: merge
+      run: |
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        git fetch https://github.com/ihhub/fheroes2 master
+        n=$(git rev-list --count HEAD..FETCH_HEAD)
+        echo "new=$n" >> "$GITHUB_OUTPUT"
+        [ "$n" = 0 ] || git merge --no-edit -m "Merge $n commits of ihhub/fheroes2" FETCH_HEAD
+    - if: steps.merge.outputs.new != '0'
+      run: script/windows/install_packages.bat
+    - if: steps.merge.outputs.new != '0'
+      uses: microsoft/setup-msbuild@v3
+    - name: Build
+      if: steps.merge.outputs.new != '0'
+      run: MSBuild.exe fheroes2-vs2019.vcxproj -property:Platform=x64 -property:Configuration=Release-SDL2 -maxCpuCount
+    - name: Push
+      if: steps.merge.outputs.new != '0'
+      run: git push
