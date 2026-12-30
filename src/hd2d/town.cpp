@@ -128,12 +128,13 @@ std::shared_ptr<const TownLand> make_town(int type, const uint32_t* base, const 
 	std::vector<uint32_t> clean, ground;
 	std::vector<uint16_t> deep(N);
 	for (int i = 0; i < N; i++) deep[i] = (uint16_t)((lo[i] | hi[i] << 8) + (i >= TOWN_W ? deep[i - TOWN_W] : 0));
-	for (int y = 0; y < TOWN_H; y++) { // what the game laid on the ground: as deep as that is in this row, whatever tree stood there
+	for (int y = 0, z = 0; y < TOWN_H; y++) { // what the game laid on the ground: as deep as that is in this row, whatever tree stood there
 		std::vector<uint16_t> row(&deep[(size_t)y * TOWN_W], &deep[(size_t)y * TOWN_W] + TOWN_W);
 		std::nth_element(row.begin(), row.begin() + TOWN_W / 2, row.end());
-		for (int i = y * TOWN_W; i < (y + 1) * TOWN_W; i++) if (over[i] & TOWN_LIES) deep[i] = row[TOWN_W / 2], sky[i] = 0, water[i] = over[i] & TOWN_WET ? 255 : 0;
+		z = std::max<int>(row[TOWN_W / 2], z - 580); // (no steeper, it would be an edge)
+		for (int i = y * TOWN_W; i < (y + 1) * TOWN_W; i++) if (over[i] & TOWN_LIES) deep[i] = !(over[i] & TOWN_FLAT) && z > 13107 && deep[i] > z - 4600 ? deep[i] : (uint16_t)z, /* (far away the hills under it stay) */ sky[i] = 0, water[i] = over[i] & TOWN_WET ? 255 : 0;
 	}
-	for (int k = 0; k < 2; k++) { const auto was = water; for (int y = 1; y < TOWN_H - 1; y++) for (int x = 1; x < TOWN_W - 1; x++) if (const int i = y * TOWN_W + x; over[i]) water[i] = (uint8_t)((was[i] * 4 + (was[i - 1] + was[i + 1] + was[i - TOWN_W] + was[i + TOWN_W]) * 2 + was[i - TOWN_W - 1] + was[i - TOWN_W + 1] + was[i + TOWN_W - 1] + was[i + TOWN_W + 1]) / 16); }
+	for (int k = 0; k < 2; k++) { const auto was = water; for (int y = 1; y < TOWN_H; y++) for (int x = 1; x < TOWN_W - 1; x++) if (const int i = y * TOWN_W + x, d = y < TOWN_H - 1 ? TOWN_W : 0; over[i]) water[i] = (uint8_t)((was[i] * 4 + (was[i - 1] + was[i + 1] + was[i - TOWN_W] + was[i + d]) * 2 + was[i - TOWN_W - 1] + was[i - TOWN_W + 1] + was[i + d - 1] + was[i + d + 1]) / 16); }
 	smooth_out(art, clean, TOWN_W, TOWN_H), smooth_out(alone, ground, TOWN_W, TOWN_H);
 	std::vector<uint8_t> lamp(N);
 	L->lamps.resize((d.size() - 10 - N * 6) / sizeof(TownLamp)), memcpy(L->lamps.data(), d.data() + 10 + N * 6, L->lamps.size() * sizeof(TownLamp));

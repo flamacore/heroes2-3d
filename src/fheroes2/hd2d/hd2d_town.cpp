@@ -169,8 +169,8 @@ namespace
         case ICN::KNIGHT_CASTLE_RIGHT_FARM:
         case ICN::TWNBEXT2:
         case ICN::TWNBEXT3:
-            return Kind::LIES;
         case ICN::TWNWDW_4:
+            return Kind::LIES;
         case ICN::TWNNSPEC:
             return Kind::PAINTED;
         case ICN::TWNBEXT1:
@@ -240,11 +240,11 @@ namespace
 
         std::vector<uint32_t> art = base;
         std::vector<uint8_t> over( art.size() );
-        const auto lay = [&art, &over, &area]( const fheroes2::Image & image, const fheroes2::Point & position, const Kind kind ) {
-            forEachPixel( image, position, area, [&art, &over, kind]( const size_t to, const uint8_t index ) {
+        const auto lay = [&art, &over, &area]( const fheroes2::Image & image, const fheroes2::Point & position, const Kind kind, const bool isDry ) {
+            forEachPixel( image, position, area, [&art, &over, kind, isDry]( const size_t to, const uint8_t index ) {
                 art[to] = hd2d::colorOf( index, 0 );
                 if ( kind == Kind::LIES ) {
-                    over[to] = static_cast<uint8_t>( hd::TOWN_LIES | ( isWater( art[to] ) ? hd::TOWN_WET : 0 ) );
+                    over[to] = static_cast<uint8_t>( hd::TOWN_LIES | ( isDry ? hd::TOWN_FLAT : isWater( art[to] ) ? hd::TOWN_WET : 0 ) );
                 }
             } );
         };
@@ -257,15 +257,17 @@ namespace
                 // The water around a boat is in the boat's own pictures.
                 for ( const uint32_t index : { 0U, 1U } ) {
                     const fheroes2::Sprite & image = Assets::getImage( pier, index );
-                    lay( image, { image.x(), image.y() }, kind );
+                    lay( image, { image.x(), image.y() }, kind, false );
                 }
                 continue;
             }
-            lay( drawing.image, drawing.position, kind );
+            // The swamp is mist.
+            const bool isDry = drawing.icn == ICN::TWNWDW_4;
+            lay( drawing.image, drawing.position, kind, isDry );
             if ( kind == Kind::LIES && Assets::getImageCount( drawing.icn ) > 1 ) {
                 // Every picture of the animation has the other half of the water. Ours moves by itself.
                 const fheroes2::Sprite & image = Assets::getImage( drawing.icn, 1 );
-                lay( image, { image.x(), image.y() }, kind );
+                lay( image, { image.x(), image.y() }, kind, isDry );
             }
         }
 
@@ -355,20 +357,29 @@ namespace
         }
 
         if ( isBoat ) {
-            // The last drops of its water.
+            // Its water is gone but for some drops, and the sail has holes where it was as blue.
             const std::vector<uint32_t> was = pixels;
             for ( int32_t y = 0; y < area.height; ++y ) {
                 for ( int32_t x = 0; x < area.width; ++x ) {
                     int count = 0;
+                    uint32_t next = 0;
                     for ( int32_t k = 0; k < 9; ++k ) {
                         const int32_t nextX = x + k % 3 - 1;
                         const int32_t nextY = y + k / 3 - 1;
-                        count += ( nextX >= 0 && nextY >= 0 && nextX < area.width && nextY < area.height && was[static_cast<size_t>( nextY ) * area.width + nextX] != 0 )
-                                     ? 1
-                                     : 0;
+                        if ( nextX < 0 || nextY < 0 || nextX >= area.width || nextY >= area.height ) {
+                            continue;
+                        }
+                        if ( const uint32_t color = was[static_cast<size_t>( nextY ) * area.width + nextX]; color != 0 ) {
+                            ++count;
+                            next = color;
+                        }
                     }
+                    uint32_t & pixel = pixels[static_cast<size_t>( y ) * area.width + x];
                     if ( count < 4 ) {
-                        pixels[static_cast<size_t>( y ) * area.width + x] = 0;
+                        pixel = 0;
+                    }
+                    else if ( pixel == 0 && count > 5 ) {
+                        pixel = next;
                     }
                 }
             }

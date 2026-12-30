@@ -180,7 +180,7 @@ constexpr float KEEP_X = 676, KEEP_Y = 256;
 // town.cpp (the game's thread)
 extern bool g_town_shown;                  // the last picture is a town in 3D
 extern float g_mouse_u, g_mouse_v;         // where the mouse is in the window (0..1)
-enum { TOWN_LIES = 1, TOWN_WET = 2 }; // what the game drew over the painting: it lies on the ground; it's water
+enum { TOWN_LIES = 1, TOWN_WET = 2, TOWN_FLAT = 4 }; // what the game drew over the painting: it lies on the ground; it's water
 std::shared_ptr<const TownLand> make_town(int type, const uint32_t* base, const uint32_t* art, const uint8_t* over); // ABGR: the painting alone, with what lies on it, which pixels of that are what
 void town_shapes(Town& t);                 // how deep its buildings are; those with far_ above 0: that far away
 void town_lamps(const TownLand& l, int id, int w, int h, std::vector<TownGlow>& glow); // the windows of a building
