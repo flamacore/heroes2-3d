@@ -182,9 +182,17 @@ namespace
         if ( name == "siege" ) {
             int race = 0;
             input >> race;
+            // The castles of a map may be random ones.
+            bool isAnyRace = true;
+            for ( int32_t i = 0; i < world.w() * world.h(); ++i ) {
+                const Castle * castle = world.getCastleEntrance( Maps::GetPoint( i ) );
+                if ( castle != nullptr && castle->GetRace() == races[race] && castle->GetColor() != color && castle->GetColor() != PlayerColor::NONE ) {
+                    isAnyRace = false;
+                }
+            }
             for ( int32_t i = 0; i < world.w() * world.h() && tileIndex < 0; ++i ) {
                 Castle * castle = world.getCastleEntrance( Maps::GetPoint( i ) );
-                if ( castle == nullptr || castle->GetRace() != races[race] || castle->GetColor() == color || castle->GetColor() == PlayerColor::NONE ) {
+                if ( castle == nullptr || ( castle->GetRace() != races[race] && !isAnyRace ) || castle->GetColor() == color || castle->GetColor() == PlayerColor::NONE ) {
                     continue;
                 }
                 world.GetKingdom( castle->GetColor() ).AddFundsResource( { 200, 200, 200, 200, 200, 200, 200000 } );

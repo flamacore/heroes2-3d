@@ -2,7 +2,7 @@
 #   h2.py start [ENV=VAL ..] | stop | "command; command; .."
 #   shot NAME: the game's own picture -> work\NAME.png; hd NAME [1]: ours (1: and its layers)
 # HD2D_MAP=file starts that map at once. Never writes to the game's folder: the game's files are a copy in <root>\run.
-import ctypes as C,os,sys,glob,shutil,time,struct
+import ctypes as C,os,sys,glob,shutil,subprocess,time,struct
 from ctypes import wintypes as W
 REPO=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); ROOT=os.environ.get('H2_ROOT',os.path.dirname(REPO))
 DATA=ROOT+r'\run'; NAME=os.environ.get('H2_NAME','a'); RUN=DATA+r'\test_'+NAME; OWN=RUN+r'\fheroes2'
@@ -10,9 +10,17 @@ HELPER=os.environ.get('H2_HELPER',r'G:\Heroes3-HD\helper\bin') # (h3rt.exe, of H
 CFG='sound volume = 0\nmusic volume = 0\nfirst time game run = off\nfullscreen = off\nvideomode = %s\nv-sync = off\ncursor soft rendering = off\nscreen scaling type = nearest\nmusic = original\n'
 class SI(C.Structure): _fields_=[('cb',W.DWORD),('r',W.LPWSTR),('desk',W.LPWSTR),('title',W.LPWSTR)]+[(n,W.DWORD) for n in 'x y xs ys xc yc fill flags'.split()]+[('show',W.WORD),('cb2',W.WORD),('r2',C.c_void_p),('i',W.HANDLE),('o',W.HANDLE),('e',W.HANDLE)]
 class PI(C.Structure): _fields_=[('p',W.HANDLE),('t',W.HANDLE),('pid',W.DWORD),('tid',W.DWORD)]
-def stop():
+def stop(): # asks it to end, and ends it if it doesn't: none may stay behind
     try: Pipe(.3)('quit')
     except SystemExit: pass
+    try: pid=int(open(OWN+r'\pid').read())
+    except (OSError,ValueError): return
+    k=C.WinDLL('kernel32'); k.OpenProcess.restype=W.HANDLE; k.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD]
+    h=k.OpenProcess(0x101001,False,pid); n=C.create_unicode_buffer(600); l=W.DWORD(600)
+    if h and k.QueryFullProcessImageNameW(W.HANDLE(h),0,n,C.byref(l)) and n.value.lower()==(RUN+r'\fheroes2.exe').lower() and k.WaitForSingleObject(W.HANDLE(h),3000):
+        print(NAME+' had to be ended'); k.TerminateProcess(W.HANDLE(h),1); k.WaitForSingleObject(W.HANDLE(h),3000)
+    if h: k.CloseHandle(W.HANDLE(h))
+    os.remove(OWN+r'\pid')
 def fetch(f,to): # (the last game and its helper may still be closing)
     os.makedirs(to,exist_ok=True); t=to+'\\'+os.path.basename(f)
     if not os.path.exists(f) or (os.path.exists(t) and os.path.getmtime(t)==os.path.getmtime(f) and os.path.getsize(t)==os.path.getsize(f)): return
@@ -22,6 +30,7 @@ def fetch(f,to): # (the last game and its helper may still be closing)
     raise SystemExit(f+' is in use')
 def start(env={}):
     stop()
+    if subprocess.run(['tasklist','/fi','imagename eq fheroes2.exe','/fo','csv','/nh'],capture_output=True).stdout.count(b'fheroes2.exe')>=3: raise SystemExit('three games are running already')
     u,k=C.WinDLL('user32',use_last_error=True),C.WinDLL('kernel32',use_last_error=True)
     u.CreateDesktopW.restype=W.HANDLE; u.CreateDesktopW.argtypes=[W.LPCWSTR,W.LPCWSTR,C.c_void_p,W.DWORD,W.DWORD,C.c_void_p]
     if not u.CreateDesktopW('h2hd',None,None,0,0x1ff,None): raise SystemExit('no desktop: %d'%C.get_last_error())
@@ -31,10 +40,11 @@ def start(env={}):
     fetch(REPO+r'\files\data\resurrection.h2d',RUN+r'\files\data')
     env=dict(env); size=env.pop('SIZE','1280x720'); keep=env.pop('KEEP','')
     os.makedirs(OWN,exist_ok=True); open(OWN+r'\fheroes2.cfg','w').write(CFG%size)
-    if not keep and os.path.exists(OWN+r'\heroes2-3d.ini'): os.remove(OWN+r'\heroes2-3d.ini')
+    if not keep: open(OWN+r'\heroes2-3d.ini','w').write('fps_limit=60\n')
     e=dict(os.environ,HD2D_TEST=NAME,SDL_AUDIODRIVER='dummy',APPDATA=RUN,FHEROES2_DATA=DATA,**env); e['__COMPAT_LAYER']='RunAsInvoker'; e.pop('HOME',None) # (it goes before APPDATA)
     s=SI(cb=C.sizeof(SI),desk='winsta0\\h2hd'); p=PI()
-    if not k.CreateProcessW(RUN+r'\fheroes2.exe',None,None,None,False,0x400|0x8|0x200,C.create_unicode_buffer('\0'.join('%s=%s'%i for i in sorted(e.items()))+'\0\0'),RUN,C.byref(s),C.byref(p)): raise SystemExit('not started: %d'%C.get_last_error())
+    if not k.CreateProcessW(RUN+r'\fheroes2.exe',None,None,None,False,0x400|0x8|0x200|0x4000,C.create_unicode_buffer('\0'.join('%s=%s'%i for i in sorted(e.items()))+'\0\0'),RUN,C.byref(s),C.byref(p)): raise SystemExit('not started: %d'%C.get_last_error())
+    open(OWN+r'\pid','w').write(str(p.pid))
     t=time.time() # until something other than the start-up is in sight, or it has ended
     while k.WaitForSingleObject(p.p,0) and time.time()-t<30:
         if os.path.exists(r'\\.\pipe\h2hd_'+NAME) and (Pipe(.3)('state').split()[0]!='flat' or 'HD2D_MAP' not in env): return p.pid

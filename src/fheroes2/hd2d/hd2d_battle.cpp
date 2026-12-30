@@ -63,6 +63,8 @@ namespace
         int32_t x{ 0 };
         int32_t y{ 0 };
         bool isCycling{ false };
+        // How much of it is red like fire.
+        float fire{ 0 };
         int atlas{ -1 };
     };
 
@@ -123,6 +125,8 @@ namespace
         int32_t right = 0;
         int32_t top = roi.height;
         int32_t bottom = 0;
+        float solid = 0;
+        float red = 0;
         for ( int32_t y = 0; y < roi.height; ++y ) {
             const ptrdiff_t line = static_cast<ptrdiff_t>( roi.y + y ) * source.image.width() + roi.x;
             for ( int32_t x = 0; x < roi.width; ++x ) {
@@ -140,8 +144,13 @@ namespace
                 right = std::max( right, x + 1 );
                 top = std::min( top, y );
                 bottom = std::max( bottom, y + 1 );
+                ++solid;
+                if ( const uint32_t color = pixels[static_cast<size_t>( y ) * roi.width + x]; ( color & 255 ) > 70 && ( color & 255 ) > 2 * std::max( color >> 8 & 255, color >> 16 & 255 ) ) {
+                    ++red;
+                }
             }
         }
+        result.fire = red / std::max( solid, 1.F );
 
         if ( left < right ) {
             // There has to be room for an outline.
@@ -306,6 +315,14 @@ namespace
         }
         else if ( cut.img.emit > static_cast<float>( cut.img.w ) * cut.img.h * ( kind == hd::K_SOFT ? 0.03F : 0.10F ) ) {
             s.fx |= hd::FX_GLOW;
+        }
+        else if ( kind == hd::K_SOFT && cut.fire > 0.5F ) {
+            // Fire spells are red all over.
+            s.fx |= hd::FX_GLOW;
+            s.emit = static_cast<float>( cut.img.w ) * cut.img.h * 0.4F;
+            s.glow = 0x2868FF;
+            s.ex = static_cast<float>( cut.img.w ) / 2;
+            s.ey = static_cast<float>( cut.img.h ) / 2 + static_cast<float>( bottom - lowest );
         }
         if ( kind == hd::K_STAND || kind == hd::K_SOFT || ( kind == hd::K_THING && cut.img.w < 140 ) ) {
             s.turn = 1;
@@ -650,8 +667,13 @@ namespace
     }
 
     // Bolts are drawn as lines: they become pictures in pieces, each of them at its place on the way.
-    void addLines()
+    void takeLines()
     {
+        if ( !battle->hasLines ) {
+            return;
+        }
+        battle->hasLines = false;
+
         constexpr int32_t size = 64;
         for ( int32_t y = 0; y < hd::PAINT_H; y += size ) {
             for ( int32_t x = 0; x < hd::PAINT_W; x += size ) {
@@ -897,7 +919,8 @@ namespace
         }
         case hd2d::BattleThing::MISSILE:
             place.foot = getFootOnWay( battle->part, static_cast<float>( middle.x ), static_cast<float>( middle.y ) );
-            uid = uidMissile;
+            // A ray is a row of them.
+            uid = uidMissile + static_cast<uint32_t>( std::count_if( battle->sprites.begin(), battle->sprites.end(), []( const hd::Spr & s ) { return s.uid >= uidMissile && s.uid < uidObject; } ) );
             break;
         case hd2d::BattleThing::ON_CELL: {
             const fheroes2::Rect & cell = Battle::Board::GetCell( static_cast<int32_t>( battle->part.id ) )->GetPos();
@@ -915,9 +938,24 @@ namespace
         if ( place.foot == 0 ) {
             place.foot = bottom;
         }
+        if ( battle->part.thing == hd2d::BattleThing::ANYTHING || battle->part.thing == hd2d::BattleThing::ON_CELL ) {
+            // The game draws it over all that it touches.
+            for ( const hd::Spr & s : battle->sprites ) {
+                const float left = s.x - static_cast<float>( battle->land->ox );
+                const float lowest = s.y - static_cast<float>( battle->land->oy + s.oy );
+                if ( ( s.fx & ( hd::FX_SOFT | hd::FX_FLAT ) ) == 0 && left < static_cast<float>( place.left + source.roi.width ) && left + s.w > static_cast<float>( place.left )
+                     && lowest > static_cast<float>( place.top ) && lowest - s.h < bottom ) {
+                    place.foot = std::max( place.foot, s.ay - static_cast<float>( battle->land->oy ) + 1 );
+                }
+            }
+        }
         hd::Spr * s = addSprite( source, hd::K_SOFT, place, hd::FX_SOFT, uid );
         if ( s != nullptr ) {
             s->fade = static_cast<uint8_t>( 255 - alpha );
+            if ( battle->part.thing == hd2d::BattleThing::UPRIGHT ) {
+                // The storm's stones are only a few pixels large.
+                s->scale = 1.8F;
+            }
         }
     }
 }
@@ -1027,10 +1065,7 @@ namespace hd2d
     BattlePart::~BattlePart()
     {
         if ( battle != nullptr ) {
-            if ( battle->hasLines ) {
-                addLines();
-                battle->hasLines = false;
-            }
+            takeLines();
             battle->part = _previous;
         }
     }
@@ -1096,6 +1131,7 @@ namespace hd2d
 
         fheroes2::Display & display = fheroes2::Display::instance();
         fheroes2::Fill( display, 0, 0, display.width(), display.height(), keyColor );
+        takeLines();
         publish();
         return true;
     }

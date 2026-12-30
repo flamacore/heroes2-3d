@@ -270,6 +270,10 @@ static void record_frame(int w, int h, double now) // (s_final is bound)
 	const uint32_t ms = (uint32_t)(uint64_t)(now * 1000);
 	fwrite(&ms, 4, 1, s_rec), fwrite(px.data(), 1, px.size(), s_rec);
 	const double next = s_rec_at + s_rec_step;
+	static double real; // (the game's own timers go on as always: never faster than those)
+	const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+	if (const double wait = real + s_rec_step - clock(); wait > 0 && wait <= s_rec_step) Sleep((DWORD)(wait * 1000));
+	real = clock();
 	if (--s_rec_left > 0) { s_rec_at = next; return; }
 	fclose(s_rec), s_rec = nullptr;
 	s_rec_at = 0, s_rec_off = 0, s_rec_off = next - hd::now();
