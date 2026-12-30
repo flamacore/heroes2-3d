@@ -557,6 +557,8 @@ vec2 box(vec3 e, vec3 inv, int i) // where a line goes in and out of the space i
 	vec3 a = (u_vent[i].xyz - vec3(s.zz * 2.1, 2.0) - e) * inv, b = (u_vent[i].xyz + vec3(s.zz * 2.1 + w, s.x * 1.25) - e) * inv, lo = min(a, b), hi = max(a, b);
 	return vec2(max(max(lo.x, lo.y), max(lo.z, 0.0)), min(hi.x, min(hi.y, hi.z)));
 }
+// The volcanoes are pictures that lean back to face the camera. Their smoke rises along them: straight up on the screen, wherever it is
+vec3 along(vec3 d) { return vec3(d.x, d.y + d.z * u_pitch.x / u_pitch.y, d.z / (0.55 * u_pitch.y)); }
 void vents(vec3 dir, bool ground)
 {
 	if (ground) { // their shade on what lies below
@@ -573,14 +575,17 @@ void vents(vec3 dir, bool ground)
 	float mu = max(dot(n, u_sunw.xyz), 0.0), phase = 0.85 + 0.9 * mu * mu * mu * mu;
 	if (!ground) far_ = 1e6;
 	for (int i = 0; i < u_nvents && T > 0.02; i++) { // (the nearest first)
-		vec2 c = box(u_eye.xyz, 1.0 / n, i);
-		c.y = min(c.y, far_);
+		vec3 e = u_vent[i].xyz + along(u_eye.xyz - u_vent[i].xyz), m = along(n);
+		float len = length(m);
+		m /= len;
+		vec2 c = box(e, 1.0 / m, i);
+		c.y = min(c.y, far_ * len);
 		if (c.y <= c.x) continue;
 		vec4 s = u_vsize[i];
 		const int N = 52;
 		float st = (c.y - c.x) / float(N);
 		for (int k = 0; k < N && T > 0.02; k++) {
-			vec3 q = u_eye.xyz + n * (c.x + (float(k) + j) * st);
+			vec3 q = e + m * (c.x + (float(k) + j) * st);
 			float d = ventAt(q, i, true);
 			if (d < 0.004) continue;
 			float h = clamp((q.z - u_vent[i].z) / s.x, 0.0, 1.0), R = mix(s.y, s.z, pow(h, 0.62));
