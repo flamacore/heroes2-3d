@@ -589,6 +589,12 @@ namespace hd2d
         }
     }
 
+    int32_t getTownWindowTop()
+    {
+        const int32_t space = fheroes2::Display::instance().height() - dialogHeight;
+        return isDialogOn ? space : space / 2;
+    }
+
     void startTownPicture( const int race, const fheroes2::Point & offset )
     {
         if ( town == nullptr ) {

@@ -30,6 +30,7 @@
 #include "dialog.h"
 #include "game_assets.h"
 #include "game_hotkeys.h"
+#include "hd2d_town.h"
 #include "heroes.h"
 #include "icn.h"
 #include "image.h"
@@ -61,7 +62,7 @@ Castle::MageGuildDialogResult Castle::_openMageGuild( const Heroes * hero ) cons
     const CursorRestorer cursorRestorer( true, Cursor::POINTER );
 
     const fheroes2::ImageRestorer restorer( display, ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2,
-                                            ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2, fheroes2::Display::DEFAULT_WIDTH,
+                                            hd2d::getTownWindowTop(), fheroes2::Display::DEFAULT_WIDTH,
                                             fheroes2::Display::DEFAULT_HEIGHT );
 
     const fheroes2::Point dialogOffset{ restorer.x(), restorer.y() };

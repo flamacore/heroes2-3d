@@ -1,7 +1,6 @@
-# reads the game's art (AGG): h2art.py ground | icn NAME [scale] | bld RACE  -> work\*.png; for my own eyes while working
-import struct,sys,os
-from PIL import Image,ImageDraw
-R=r'G:\Heroes2-HD'
+# Reads the pictures in the game's HEROES2.AGG and HEROES2X.AGG. They stay where they are: nothing of them is kept. HEROES2_DATA: the folder of these files.
+import struct,os
+from PIL import Image
 def load(p):
     d=open(p,'rb').read(); n=struct.unpack('<H',d[:2])[0]
     out={}
@@ -11,7 +10,7 @@ def load(p):
 AGG={}
 def agg():
     if not AGG:
-        for f in ('HEROES2.AGG','HEROES2X.AGG'): AGG.update(load(R+'\\run\\DATA\\'+f))
+        for f in ('HEROES2.AGG','HEROES2X.AGG'): AGG.update(load(os.path.join(os.environ['HEROES2_DATA'],f)))
     return AGG
 def pal(): p=agg()['KB.PAL']; return [tuple(min(4*v,255) for v in p[3*k:3*k+3]) for k in range(256)]
 def dec(b,w,h,t): # -> bytes: index; 0 transparent, 2..9 shadow
@@ -44,26 +43,7 @@ def icn(name):
     d=agg()[name.upper()+'.ICN']; n,tot=struct.unpack('<HI',d[:6]); hs=[struct.unpack('<hhHHBI',d[6+13*i:19+13*i]) for i in range(n)]
     return [(ox,oy,w,h,dec(d[6+o:6+(hs[i+1][5] if i+1<n else tot)],w,h,t)) for i,(ox,oy,w,h,t,o) in enumerate(hs)]
 def til(name): d=agg()[name.upper()+'.TIL']; n,w,h=struct.unpack('<3H',d[:6]); return [(0,0,w,h,d[6+i*w*h:6+(i+1)*w*h]) for i in range(n)]
-CYC=set(range(214,222))|set(range(231,242))
-def image(px,w,h,mark=False,bg=(90,60,110)):
-    P=pal(); im=Image.new('RGB',(max(w,1),max(h,1)))
-    if w and h: im.putdata([((255,0,255) if mark and v in CYC else P[v]) if v>9 or bg is None else (50,40,60) if v else bg for v in px])
+def image(px,w,h): # RGBA; shadows are left out
+    P=pal(); im=Image.new('RGBA',(max(w,1),max(h,1)))
+    if w and h: im.putdata([P[v]+(255,) if v>9 else (0,0,0,0) for v in px])
     return im
-def sheet(items,out,s=2,cols=None,mark=False,width=1600):
-    x=y=rh=0; pos=[]
-    for i,(ox,oy,w,h,px) in enumerate(items):
-        W=max(w*s*(2 if mark else 1),24)+4
-        if x+W>width: x=0;y+=rh+14;rh=0
-        pos.append((x,y)); x+=W; rh=max(rh,h*s)
-    im=Image.new('RGB',(width,y+rh+14),(20,20,20)); d=ImageDraw.Draw(im)
-    for (x,y),(i,(ox,oy,w,h,px)) in zip(pos,enumerate(items)):
-        if w and h:
-            im.paste(image(px,w,h).resize((w*s,h*s),0),(x,y+11))
-            if mark: im.paste(image(px,w,h,True).resize((w*s,h*s),0),(x+w*s,y+11))
-        d.text((x,y),str(i),fill=(255,255,0))
-    im.save(out); print(out,im.size,len(items))
-if __name__=='__main__':
-    a=sys.argv[1:]
-    if a[0]=='ground': g=til('GROUND32'); sheet(g[:92],R+r'\work\ground_a.png',1,mark=True,width=1000); sheet(g,R+r'\work\ground.png',1,width=1400)
-    elif a[0]=='list': print(' '.join(sorted(agg())))
-    else: sheet(icn(a[1]),R+r'\work\%s.png'%a[1].lower(),int(a[2]) if len(a)>2 else 1,mark=len(a)>3)

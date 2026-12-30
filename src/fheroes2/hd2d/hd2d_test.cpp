@@ -292,7 +292,7 @@ namespace hd2d
                 }
             }
             hd::logf( "test: town of race %d", static_cast<int>( race ) );
-            castle->OpenDialog( false, false, false, true );
+            Game::OpenCastleDialog( *castle );
             return;
         }
         hd::logf( "test: no castle of race %d", static_cast<int>( race ) );

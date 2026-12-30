@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "math_base.h"
+#include "screen.h"
 
 namespace fheroes2
 {
@@ -32,6 +33,9 @@ namespace hd2d
         // The building under the mouse, 0: none.
         void setPointedBuilding( const uint32_t building ) const;
     };
+
+    // Where windows of 640 x 480 open: over the panel of a town in 3D, otherwise in the middle.
+    int32_t getTownWindowTop();
 
     // The town is drawn now.
     void startTownPicture( const int race, const fheroes2::Point & offset );
@@ -71,6 +75,11 @@ namespace hd2d
             // Do nothing.
         }
     };
+
+    inline int32_t getTownWindowTop()
+    {
+        return ( fheroes2::Display::instance().height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2;
+    }
 
     inline void startTownPicture( const int /* race */, const fheroes2::Point & /* offset */ )
     {

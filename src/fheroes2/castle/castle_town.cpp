@@ -36,6 +36,7 @@
 #include "dialog.h"
 #include "game_assets.h"
 #include "game_hotkeys.h"
+#include "hd2d_town.h"
 #include "heroes.h"
 #include "heroes_base.h"
 #include "heroes_recruits.h"
@@ -183,7 +184,7 @@ Castle::ConstructionDialogResult Castle::_openConstructionDialog( uint32_t & dwe
 
     fheroes2::Display & display = fheroes2::Display::instance();
     const fheroes2::ImageRestorer restorer( display, ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2,
-                                            ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2, fheroes2::Display::DEFAULT_WIDTH,
+                                            hd2d::getTownWindowTop(), fheroes2::Display::DEFAULT_WIDTH,
                                             fheroes2::Display::DEFAULT_HEIGHT );
 
     const fheroes2::Point cur_pt( restorer.x(), restorer.y() );

@@ -40,6 +40,7 @@
 #include "game_delays.h"
 #include "game_hotkeys.h"
 #include "heroes.h"
+#include "hd2d_town.h"
 #include "icn.h"
 #include "image.h"
 #include "kingdom.h"
@@ -208,7 +209,7 @@ void Castle::_openWell()
     const CursorRestorer cursorRestorer( true, Cursor::POINTER );
 
     const fheroes2::ImageRestorer restorer( display, ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2,
-                                            ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2, fheroes2::Display::DEFAULT_WIDTH,
+                                            hd2d::getTownWindowTop(), fheroes2::Display::DEFAULT_WIDTH,
                                             fheroes2::Display::DEFAULT_HEIGHT );
 
     const fheroes2::Rect roi = restorer.rect();

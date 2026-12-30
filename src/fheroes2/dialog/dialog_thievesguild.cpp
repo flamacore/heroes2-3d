@@ -38,6 +38,7 @@
 #include "game.h"
 #include "game_assets.h"
 #include "game_hotkeys.h"
+#include "hd2d_town.h"
 #include "heroes.h"
 #include "heroes_base.h"
 #include "icn.h"
@@ -260,7 +261,7 @@ void Dialog::ThievesGuild( const bool oracle )
     }
     else {
         // The Thieves Guild dialog is opened from the castle dialog. We do not need to make a new dialog window.
-        dialogRoi = { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2,
+        dialogRoi = { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, hd2d::getTownWindowTop(),
                       fheroes2::Display::DEFAULT_WIDTH, fheroes2::Display::DEFAULT_HEIGHT };
         restorer = std::make_unique<fheroes2::ImageRestorer>( display, dialogRoi.x, dialogRoi.y, dialogRoi.width, dialogRoi.height );
     }
