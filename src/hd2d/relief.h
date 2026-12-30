@@ -80,7 +80,8 @@ float road(ivec2 p) // (as COMPOSE_FS puts them there)
 	q &= 31;
 	if ((c & 0x4000u) != 0u) q.x = 31 - q.x;
 	if ((c & 0x8000u) != 0u) q.y = 31 - q.y;
-	return texelFetch(u_tiles, ivec3(q, int(c & 0x3fffu) - 1), 0).a > 0.0 ? 1.0 : 0.0;
+	int i = int(c & 0x3fffu) - 1;
+	return texelFetch(u_tiles, ivec3(q + ivec2(i & 7, i >> 3 & 7) * 32, i >> 6), 0).a > 0.0 ? 1.0 : 0.0;
 }
 void main()
 {

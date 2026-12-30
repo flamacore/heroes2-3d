@@ -46,7 +46,7 @@ uniform vec4 u_win;       // the composed ground: origin, 1 / size
 // the game's tiles put together for the ground in sight, a texel per pixel of theirs: land, rivers over it, roads
 static const char* COMPOSE_FS = R"(#version 460 core
 layout(binding = 0) uniform usampler2D u_cell;     // per tile: land, river, road (picture + 1, mirrored bits), kind; levels one below the other
-layout(binding = 1) uniform sampler2DArray u_tiles; // a: what kind of pixel
+layout(binding = 1) uniform sampler2DArray u_tiles; // 8 x 8 pictures in each layer; a: what kind of pixel
 uniform ivec4 u_org;  // origin (px), the map's size (tiles)
 uniform int u_level;
 layout(location = 0) out vec4 o_col;  // times a; a: 1 - water
@@ -56,7 +56,8 @@ vec4 tile(uint c, ivec2 q)
 	if ((c & 0x3fffu) == 0u) return vec4(0.0);
 	if ((c & 0x4000u) != 0u) q.x = 31 - q.x;
 	if ((c & 0x8000u) != 0u) q.y = 31 - q.y;
-	return texelFetch(u_tiles, ivec3(q, int(c & 0x3fffu) - 1), 0);
+	int i = int(c & 0x3fffu) - 1;
+	return texelFetch(u_tiles, ivec3(q + ivec2(i & 7, i >> 3 & 7) * 32, i >> 6), 0);
 }
 void main()
 {

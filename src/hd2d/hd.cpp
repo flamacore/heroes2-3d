@@ -428,8 +428,8 @@ void hd_upload(const World& f)
 		}
 		t_cell = map_texture(GL_RGBA16UI, m.w, m.h * m.levels, GL_NEAREST);
 		glTextureSubImage2D(t_cell, 0, 0, 0, m.w, m.h * m.levels, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, m.cell.data());
-		t_tiles = map_array(GL_RGBA8, 32, 32, std::max(m.n, 1), GL_NEAREST);
-		if (m.n) glTextureSubImage3D(t_tiles, 0, 0, 0, 0, 32, 32, m.n, GL_RGBA, GL_UNSIGNED_BYTE, m.px.data());
+		t_tiles = map_array(GL_RGBA8, 256, 256, m.n / 64 + 1, GL_NEAREST); // (many cards allow no more than 2048 layers, and large maps have more pictures than that)
+		for (int i = 0; i < m.n; i++) glTextureSubImage3D(t_tiles, 0, (i & 7) * 32, (i >> 3 & 7) * 32, i >> 6, 32, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, m.px.data() + (size_t)i * 1024);
 		s_tile_col.assign(m.n + 1, m.avg ? m.avg : 0xff404040);
 		if (!m.paint.empty()) {
 			if (!t_paint) t_paint = map_texture(GL_RGBA8, PAINT_W, PAINT_H, GL_LINEAR);

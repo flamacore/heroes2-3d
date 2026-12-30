@@ -256,6 +256,11 @@ namespace
                 return 0;
             }
 
+            // 14 bits are the picture's number, the other two turn it over. No map known has a quarter of that.
+            if ( _map.n == 0x3fff ) {
+                return 1;
+            }
+
             _map.px.insert( _map.px.end(), pixels.begin(), pixels.end() );
             it->second = static_cast<uint16_t>( ++_map.n );
             return it->second;

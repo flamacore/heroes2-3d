@@ -1,13 +1,12 @@
 """The zip for players: python tools/hd2d/pack.py VERSION [FOLDER of h3rt.exe] -> dist/heroes2-3d.zip
 Build fheroes2-vs2019.vcxproj (Release-SDL2, x64) first. The files are those of upstream's zip (.github/workflows/msvc.yml), and h3rt.exe
 (ray tracing, DLSS, FSR) of github.com/flamacore/heroes3-hd2d. Never a file of the game, of NVIDIA or AMD."""
-import glob, os, re, subprocess, sys, zipfile
+import glob, os, re, struct, subprocess, sys, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VERSION, HELPER = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else r'G:\Heroes3-HD\helper\bin'
 OUT = os.path.join(ROOT, 'dist', 'heroes2-3d.zip')
 BUILD = 'build/x64/Release-SDL2/'
 ICONV = r'C:\Program Files\Git\usr\bin\iconv.exe'
-MSGFMT = os.path.join(sys.base_prefix, 'Tools', 'i18n', 'msgfmt.py')
 os.chdir(ROOT)
 
 def translations(): # = files/lang/Makefile, which needs gettext
@@ -24,9 +23,30 @@ def translations(): # = files/lang/Makefile, which needs gettext
         else: text = text.replace('UTF-8', charset, 1)
         b = subprocess.run([ICONV, '-f', 'utf-8', '-t', charset], input=text.encode('utf-8'), capture_output=True)
         assert not b.returncode, (po, b.stderr)
-        open(f'build/lang/{name}.po', 'wb').write(b.stdout if '//' not in charset else b.stdout.replace(b'UTF-8', b'ISO-8859-1', 1))
-        r = subprocess.run([sys.executable, MSGFMT, '-o', f'build/lang/{name}.mo', f'build/lang/{name}.po'], capture_output=True, text=True)
-        assert not r.returncode, (po, r.stdout + r.stderr)
+        catalog(b.stdout if '//' not in charset else b.stdout.replace(b'UTF-8', b'ISO-8859-1', 1), f'build/lang/{name}.mo')
+
+def catalog(po, to): # what msgfmt does (Python's own drops most of these)
+    found, now, skip = {}, {}, False
+    def done():
+        if b'msgid' in now and (not skip or not now[b'msgid']):
+            text = b'\0'.join(v for k, v in now.items() if k.startswith(b'msgstr'))
+            if text.strip(b'\0'): found[now[b'msgid'] + (b'\0' + now[b'msgid_plural'] if b'msgid_plural' in now else b'')] = text
+        now.clear()
+    fuzzy, escapes = False, {b'n': b'\n', b't': b'\t', b'"': b'"', b'\\': b'\\', b'r': b'\r'}
+    for l in po.splitlines() + [b'msgid ""']:
+        l = l.strip()
+        if l.startswith(b'#,') and b'fuzzy' in l: fuzzy = True
+        m = re.match(rb'(?:(msgid|msgid_plural|msgstr(?:\[\d\])?)\s+)?"(.*)"$', l)
+        if not m: assert not l or l.startswith(b'#'), (to, l); continue
+        if m[1] == b'msgid': done(); skip, fuzzy = fuzzy, False
+        if m[1]: key = m[1]
+        now[key] = now.get(key, b'') + re.sub(rb'\\(.)', lambda e: escapes[e[1]], m[2], flags=re.S)
+    ids, n = sorted(found), len(found)
+    assert b'' in found and n > 3, (to, n)
+    head, at, data = [], 28 + 16 * n, b''
+    for column in (ids, [found[i] for i in ids]):
+        for v in column: head += [len(v), at + len(data)]; data += v + b'\0'
+    open(to, 'wb').write(struct.pack('<7I%dI' % len(head), 0x950412de, 0, n, 28, 28 + 8 * n, 0, 0, *head) + data)
 
 def private(b): # the user's name or folders in something that goes out
     names = {os.environ.get('USERNAME', ''), os.environ.get('COMPUTERNAME', ''), 'C:\\Users\\'} - {''}
