@@ -78,7 +78,7 @@ struct MapData {
 	std::vector<uint32_t> paint;  // PAINT_W x PAINT_H, ABGR; empty: this is the adventure map
 	int ox = 0, oy = 0, ground = 0, special = -1; // T_.., the game's magic grounds
 	int siege = 0;          // 1 + which kind of town
-	int deck = 0; // 1: aboard a ship, 2: on two ships side by side
+	int deck = 0; // 1: aboard a ship
 	std::vector<Plant> plants;    // what stands around (nature.cpp)
 	float sky[2][3] = {}, rock[4] = {}; // colours: overhead, at the horizon; of the mountains, how much snow is on them
 	uint32_t avg = 0;             // the ground's
@@ -86,16 +86,19 @@ struct MapData {
 	std::vector<uint32_t> back;   // PAINT_W wide, XRGB: what a mod's battlefield has painted behind that, and more sky; empty: ours grows there
 	bool moonlit = false;         // painted at night: its snow isn't white
 };
-constexpr int PAINT_W = 800, PAINT_H = 556;
-constexpr float SHIP_Y = 262; // the middle of a ship along x, 350 to each side
-inline float ship_gap(int side, float y) { const float t = std::clamp((230 - y) / 330, 0.f, 1.f); return 396 + side * (13.f + 24 * t * t * (3 - 2 * t)); } // two ships: where each ends
-struct Siege { int ship = 0; int town = -1, gate = 3; uint8_t part[18] = {}; uint32_t flag = 0; }; // the walls of a town: which town's, the gate (3 shut, 2 opening, 1 open, 0 broken), its parts (0 destroyed, 1 damaged) in the game's order, whose
+constexpr int PAINT_W = 640, PAINT_H = 443, HEX_W = 11, HEX_H = 9; // the field, its hexes: 44 x 52, the first row begins at 62, every other row is 22 to the left (scene_shaders.h has these too)
+constexpr float HEX_X = 89, HEX_Y = 62;
+constexpr int FIELD_Y = 263; // the row of the field that the camera looks at
+constexpr float SHIP_X = -70, SHIP_Y = 210, SHIP_R = 300; // a ship: its place along x, its middle, how far it goes to each side
+enum { PART_WALL, PART_TOWER = 4, PART_GATE = 6, PART_KEEP = 8, PART_COUNT }; // four pieces of wall, two towers, two beside the gate, the keep
+struct Siege { int ship = 0; int town = -1, gate = 3; uint8_t part[PART_COUNT] = {}, moat = 0; uint32_t flag = 0; }; // the walls of a town: which town's, the gate (3 shut, 2 opening, 1 open, 0 broken), its parts (0 destroyed, 1 damaged, 2 whole), whose
 struct Label { float x, y, hp; int n; uint32_t col; }; // the number of creatures: at this point of the ground
 struct Battle {
-	uint8_t hex[17 * 11] = {}; // 1 can be reached, 2 under the mouse, 4 marked by the game
+	uint8_t hex[HEX_W * HEX_H] = {}; // 1 can be reached, 2 under the mouse, 4 marked by the game
 	bool grid = false;
 	std::vector<Label> labels;
 	Siege siege;
+	float shake[2] = {}, light[4] = { 0, 0, 0, 0 }, wave = -1; // the ground trembles (px); a light over all of it, how strong; a wave of death: how far across it is (0..1)
 };
 // a town (town.cpp): its painting, 800 x 374, taken apart by depth, and its buildings' own pictures. Its world: a unit is a pixel
 // of the painting's lowest row; the painting's camera stands at 400, 0
@@ -162,6 +165,17 @@ extern bool g_battle_shown;                // the last picture is a battle in 3D
 bool atlas_solid(const Spr& s, int x, int y); // its picture there, from the lower left as we show it (the game's thread)
 
 struct Camera;
+// battle.cpp (the game's thread)
+enum { K_FLAT, K_STAND, K_THING, K_SOFT }; // lies; a body; its foot goes along its lower outline; magic, smoke
+int thing_shape(int w, int h, int below, int foot, int kind, const std::function<bool(int, int)>& pixel);
+struct Pond { float x, y, w, h; }; // its middle, half its size
+struct Mound { int x, y, w, h; std::vector<uint32_t> px; }; // a piece of raised ground as the game paints it: a flat top, a steep front below that
+struct Arena { std::vector<uint32_t> paint; int ground = 0, top = 90, siege = 0; bool hasMountains = false, isBeach = false, isSunken = false, hasMoat = false; std::vector<Pond> ponds; std::vector<Mound> mounds; uint32_t seed = 0; }; // what the game knows of a battlefield, see MapData
+std::shared_ptr<MapData> make_arena(const Arena& a); // the camera flies in
+struct Body { uint32_t uid; float ax, bx, y; }; // a creature: the middles of its hexes
+bool battle_pick(float u, float v, const std::vector<Body>& bodies, float& x, float& y); // the point of the field that the mouse means at a point of the picture (0..1)
+constexpr float MOAT = 24;  // how deep
+constexpr float KEEP_X = 676, KEEP_Y = 256;
 // town.cpp (the game's thread)
 extern bool g_town_panel;                  // its panel is there, no window takes its place
 struct TownWin { int x, y, w, h; };         // a window over the town, in the game's pixels

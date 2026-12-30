@@ -24,6 +24,9 @@ namespace hd2d
 
     // The tile under a point of the screen, -1: none. Nothing: ask the flat map.
     std::optional<int32_t> getTileAt( const fheroes2::Rect & roi, const fheroes2::Point & point );
+
+    // Something else was shown in 3D and is over: the map is behind the picture again.
+    void showMapAgain();
 #else
     inline bool drawMap( const Interface::GameArea & /* area */, fheroes2::Image & /* output */, const int /* flags */ )
     {

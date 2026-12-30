@@ -4,8 +4,15 @@
 #include <cstdint>
 #include <vector>
 
+#include "math_base.h"
+
 struct SDL_Window;
 union SDL_Event;
+
+namespace fheroes2
+{
+    class Image;
+}
 
 namespace hd2d
 {
@@ -28,6 +35,12 @@ namespace hd2d
     void dimKeyColors( std::vector<uint8_t> & palette, const uint8_t alpha );
     // An event of the window: the mouse gets its place in the game's picture; true: it was meant for us.
     bool handleEvent( SDL_Event & event );
+
+    // What is drawn on this image is told to us as well: the field of a battle.
+    extern const fheroes2::Image * recordedImage;
+    void recordDrawing( const fheroes2::Image & in, const int32_t inX, const int32_t inY, const int32_t outX, const int32_t outY, const int32_t width,
+                        const int32_t height, const bool isFlipped, const uint8_t alpha, const uint8_t * palette );
+    void recordLine( const fheroes2::Point & start, const fheroes2::Point & end, const uint8_t color, const fheroes2::Rect & roi );
 #else
     inline bool isActive()
     {
@@ -62,6 +75,20 @@ namespace hd2d
     inline bool handleEvent( SDL_Event & /* event */ )
     {
         return false;
+    }
+
+    constexpr const fheroes2::Image * recordedImage = nullptr;
+
+    inline void recordDrawing( const fheroes2::Image & /* in */, const int32_t /* inX */, const int32_t /* inY */, const int32_t /* outX */, const int32_t /* outY */,
+                               const int32_t /* width */, const int32_t /* height */, const bool /* isFlipped */, const uint8_t /* alpha */,
+                               const uint8_t * /* palette */ )
+    {
+        // Do nothing.
+    }
+
+    inline void recordLine( const fheroes2::Point & /* start */, const fheroes2::Point & /* end */, const uint8_t /* color */, const fheroes2::Rect & /* roi */ )
+    {
+        // Do nothing.
     }
 #endif
 }

@@ -97,7 +97,7 @@ static bool on_event(SDL_Event& e)
 		g_mouse_u = (float)p.x / g_game_w, g_mouse_v = (float)p.y / g_game_h;
 	} else if (g_menu && menu_event(e, 0, 0)) return true;
 	if (e.type >= SDL_MOUSEMOTION && e.type <= SDL_MOUSEWHEEL) {
-		if (g_host.mouse && g_host.mouse(e, s_at.x, s_at.y)) return true;
+		if (battle_drag(e, s_at.x, s_at.y) || (g_host.mouse && g_host.mouse(e, s_at.x, s_at.y))) return true;
 		if (e.type == SDL_MOUSEWHEEL && e.wheel.y && g_map_shown && picture_is_map((s_at.x + .5f) / g_game_w, (s_at.y + .5f) / g_game_h)) { // over the map: zoom
 			cfg.zoom = std::clamp(cfg.zoom * powf(1.12f, (float)e.wheel.y), .6f, 3.f);
 			return true;

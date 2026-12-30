@@ -80,7 +80,7 @@ void main()
 // a battlefield's ground: the game's picture inside, its own ground in random pieces outside, melted into each other
 static const char* BATTLE_FS = R"(#version 460 core
 layout(binding = 0) uniform sampler2D u_paint;
-uniform vec4 u_arena; // the field's place, the kind of ground, bits: 1 a siege, 2 a ship
+uniform vec4 u_arena; // the field's place, the kind of ground, bits: 1 a siege, 2 a ship, 4 under water
 uniform int u_special;
 uniform float u_top; // the row where the ground begins
 layout(location = 0) out vec4 o_col;
@@ -91,7 +91,6 @@ float vnoise(vec2 p)
 	vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
-float ship_gap(float y) { return 13.0 + 24.0 * smoothstep(0.0, 1.0, (230.0 - y) / 330.0); }
 vec3 pieces(vec2 p) // (after Heitz and Neyret: three pieces around each point, by their place in a grid of triangles)
 {
 	const float R = 150.0;
@@ -105,9 +104,9 @@ vec3 pieces(vec2 p) // (after Heitz and Neyret: three pieces around each point, 
 	float all = 0.0;
 	for (int k = 0; k < 3; k++) {
 		vec2 at = vec2(v[k].x + 0.5 * v[k].y, 0.866 * v[k].y) * R, h = vec2(hash(v[k]), hash(v[k] + 57.3));
-		vec2 c = mix(vec2(160.0, 270.0), vec2(siege ? 260.0 : 640.0, 396.0), h), d = p - at;
+		vec2 c = mix(vec2(120.0, 210.0), vec2(siege ? 240.0 : 510.0, 350.0), h), d = p - at;
 		if (hash(v[k] + 11.1) > 0.5) d.x = -d.x;
-		vec3 t = textureLod(u_paint, clamp((c + d) / vec2(800.0, 556.0), 0.002, 0.998), 0.0).rgb;
+		vec3 t = textureLod(u_paint, clamp((c + d) / vec2(640.0, 443.0), 0.002, 0.998), 0.0).rgb;
 		float w = pow(b[k], 5.0) * (0.25 + dot(t, vec3(0.3, 0.6, 0.1)));
 		sum += t * w, all += w;
 	}
@@ -118,25 +117,21 @@ void main()
 	vec2 p = gl_FragCoord.xy - u_arena.xy;
 	int bits = int(u_arena.w), kind = int(u_arena.z);
 	float n = vnoise(p / 23.0) * 0.6 + vnoise(p / 9.0) * 0.4;
-	vec2 e = min(p - vec2(0.0, u_top + 2.0), vec2(800.0, 556.0) - p);
-	bool ship = (bits & 2) != 0, two = (bits & 4) != 0;
-	float top = two ? 0.0 : u_top, a = two ? 0.0 : ship ? step(0.0, min(e.x, e.y)) : smoothstep(0.0, 46.0, min(e.x, e.y) - n * 26.0);
+	vec2 e = min(p - vec2(0.0, u_top + 2.0), vec2(640.0, 443.0) - p);
+	bool ship = (bits & 2) != 0;
+	float top = u_top, a = ship ? step(0.0, min(e.x, e.y)) : smoothstep(0.0, 46.0, min(e.x, e.y) - n * 26.0);
 	vec3 c = pieces(p);
 	if (ship) { // the deck goes on, mirrored
-		float h = 554.0 - top, y = abs(mod(p.y - top, 2.0 * h) - h);
+		float h = 441.0 - top, y = abs(mod(p.y - top, 2.0 * h) - h);
 		vec2 q = vec2(p.x, top + h - y);
-		if (two) { // (the painted railings gone: planks from one clean side)
-			vec2 k = p.x < 396.0 ? vec2(792.0 - p.x, 640.0 - p.y) : p;
-			q = vec2(510.0 + abs(mod(k.x - 396.0, 580.0) - 290.0), 72.0 + abs(mod(k.y - 72.0, 964.0) - 482.0));
-		}
-		if (!two) q.x = abs(fract(p.x / 1600.0 + 0.5) * 2.0 - 1.0) * 800.0;
-		c = textureLod(u_paint, q / vec2(800.0, 556.0), 0.0).rgb;
+		q.x = abs(fract(p.x / 1280.0 + 0.5) * 2.0 - 1.0) * 640.0;
+		c = textureLod(u_paint, q / vec2(640.0, 443.0), 0.0).rgb;
 	}
 	if (a > 0.0) { // (the picture's few colours were made with dots: smoothed, where they aren't edges)
-		vec3 m = texelFetch(u_paint, clamp(ivec2(p), ivec2(0, int(top)), ivec2(799, 555)), 0).rgb, sum = vec3(0.0);
+		vec3 m = texelFetch(u_paint, clamp(ivec2(p), ivec2(0, int(top)), ivec2(639, 442)), 0).rgb, sum = vec3(0.0);
 		float all = 0.0;
 		for (int i = 0; i < 9; i++) {
-			vec3 q = texelFetch(u_paint, clamp(ivec2(p) + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0, int(top)), ivec2(799, 555)), 0).rgb, d = q - m;
+			vec3 q = texelFetch(u_paint, clamp(ivec2(p) + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0, int(top)), ivec2(639, 442)), 0).rgb, d = q - m;
 			float w = exp(-dot(d, d) * 26.0) * (i == 4 ? 1.0 : 0.62);
 			sum += q * w, all += w;
 		}
@@ -146,6 +141,10 @@ void main()
 	float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 0.01);
 	if (!ship && c.g > c.r && c.g > c.b) c = mix(c, vec3(l), 0.55 * smoothstep(0.50, 0.95, sat)) * mix(vec3(1.0), vec3(1.10, 0.90, 0.90), smoothstep(0.6, 0.9, sat)); // (no grass is that green)
 	if (kind == 3) c *= 0.80;
+	if (kind == 0) c = mix(vec3(l), c, 0.78) * 0.95;
+	if (kind == 1) c = mix(vec3(l), c, 0.76) * vec3(1.0, 0.98, 1.0);
+	if (kind == 5) c = mix(vec3(l), c, 0.80);
+	if (kind == 2) c = mix(c, mix(vec3(l), c, 0.70) * 0.88, smoothstep(0.0, 0.10, c.r - c.g)); // its bare spots
 	if (u_special == 9) c *= 0.76;
 	if (u_special == 7) c *= 0.72;
 	if (u_special == 6) c = mix(vec3(0.24, 0.31, 0.10), vec3(0.50, 0.44, 0.28), smoothstep(0.35, 0.7, n + 0.25 * vnoise(p / 61.0))) * (0.8 + 0.4 * vnoise(p / 3.0)); // the banks
@@ -153,14 +152,14 @@ void main()
 	if (kind == 11) c = mix(vec3(l), c, 0.80) * 0.94;
 	if (ship) {
 		c = mix(vec3(l), c, 0.62) * vec3(0.98, 0.95, 0.94);
-		if (two ? abs(p.x - 396.0) < ship_gap(p.y) || p.y < -432.0 : abs(p.y - 262.0) > 352.0) c = p.y < -700.0 ? mix(vec3(0.50, 0.43, 0.29), vec3(0.24, 0.30, 0.12), smoothstep(0.35, 0.6, vnoise(p / 60.0))) : vec3(0.05, 0.12, 0.15); // the sea's bed, the island
+		if (abs(p.y - 210.0) > 302.0) c = (bits & 4) != 0 ? vec3(0.30, 0.42, 0.44) * (0.7 + 0.6 * n) : p.y < -700.0 ? mix(vec3(0.50, 0.43, 0.29), vec3(0.24, 0.30, 0.12), smoothstep(0.35, 0.6, vnoise(p / 60.0))) : vec3(0.05, 0.12, 0.15); // the sea's bed, the island
 	}
 	o_col = vec4(c, 1.0);
 	o_kind = vec4(0.0);
 	if (kind == 7) o_kind.r = smoothstep(0.12, 0.45, c.r - max(c.g, c.b)) * 0.45;
 	if (u_special == 7) o_kind.r = smoothstep(0.42, 0.72, c.r) * 0.22;
 	if (kind == 3) o_kind.b = 0.16;
-	if (kind == 4) o_kind.g = 0.35 * smoothstep(0.30, 0.16, dot(c, vec3(0.3, 0.6, 0.1)));
+	if (kind == 4) o_kind.g = 0.09; // (more is a river of mud)
 }
 )";
 
@@ -178,7 +177,7 @@ void main()
 	vec2 p = u_grid.xy + (cell + r) * u_grid.z;
 	vec3 c = textureLod(u_comp, (p - u_win.xy) * u_win.zw, 1.0).rgb;
 	float lum = dot(c, vec3(0.3, 0.6, 0.1)), patches = smoothstep(0.32, 0.62, fbm(p / 95.0 + 3.0));
-	vec2 f = p - u_field.xy, o = max(max(vec2(40.0, 86.0) - f, f - vec2(760.0, 556.0)), 0.0);
+	vec2 f = p - u_field.xy, o = max(max(vec2(60.0, 62.0) - f, f - vec2(600.0, 443.0)), 0.0);
 	float away = smoothstep(0.0, 90.0, length(o));
 	float h = u_field.z * (5.0 + 11.0 * hash(cell + 5.5)) * mix(0.55, 1.35, away) * (0.55 + 0.75 * patches);
 	if (hash(cell + 77.0) > u_field.w * mix(0.35, 1.0, patches) || shoreAt(p) > -3.0) h = 0.0;
@@ -386,17 +385,17 @@ in vec3 v_w;
 in vec3 v_n;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
-layout(binding = 4) uniform sampler2D u_hexes; // 17 x 11: can be reached, under the mouse, marked, the grid
+layout(binding = 4) uniform sampler2D u_hexes; // 11 x 9: can be reached, under the mouse, marked, the grid
 void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 {
 	float best = -1e3;
 	vec2 cell = vec2(0.0), at_ = vec2(0.0);
-	int row = int(floor((p.y - 86.0) / 42.0));
+	int row = int(floor((p.y - 62.0) / 42.0));
 	for (int r = row - 1; r <= row; r++) {
-		if (r < 0 || r > 10) continue;
-		float left = 14.0 + ((r & 1) == 0 ? 22.0 : 0.0), col = floor((p.x - left) / 44.0);
-		if (col < 0.0 || col > 16.0) continue;
-		vec2 q = p - vec2(left + col * 44.0 + 22.0, 86.0 + float(r) * 42.0 + 26.0), d = abs(q);
+		if (r < 0 || r > 8) continue;
+		float left = 67.0 + ((r & 1) == 0 ? 22.0 : 0.0), col = floor((p.x - left) / 44.0);
+		if (col < 0.0 || col > 10.0) continue;
+		vec2 q = p - vec2(left + col * 44.0 + 22.0, 62.0 + float(r) * 42.0 + 26.0), d = abs(q);
 		float i = min(22.0 - d.x, (26.0 - d.y - d.x * 0.4545) * 0.9104);
 		if (i > best) best = i, cell = vec2(col, r), at_ = q;
 	}
@@ -404,11 +403,10 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 	vec4 s = texelFetch(u_hexes, ivec2(cell), 0);
 	float slant = (26.0 - abs(at_.y) - abs(at_.x) * 0.4545) * 0.9104;
 	vec2 side = sign(at_ + 1e-4), nb = cell + (22.0 - abs(at_.x) < slant ? vec2(side.x, 0.0) : vec2((int(cell.y) & 1) == 0 ? max(side.x, 0.0) : min(side.x, 0.0), side.y));
-	bool there = nb.x >= 0.0 && nb.x < 17.0 && nb.y >= 0.0 && nb.y < 11.0;
+	bool there = nb.x >= 0.0 && nb.x < 11.0 && nb.y >= 0.0 && nb.y < 9.0;
 	vec4 ns = there ? texelFetch(u_hexes, ivec2(nb), 0) : vec4(0.0);
 	float rim = s.r * (1.0 - ns.r), over = s.g * (1.0 - ns.g);
-	float inner = cell.x > 0.5 && cell.x < 15.5 ? 1.0 : 0.0;
-	float line = (1.0 - smoothstep(0.35, 0.35 + max(px * 1.2, 0.5), best)) * s.a * inner, glow = exp(-max(best, 0.0) / 4.5), in_ = smoothstep(0.0, 1.0, best);
+	float line = (1.0 - smoothstep(0.35, 0.35 + max(px * 1.2, 0.5), best)) * s.a, glow = exp(-max(best, 0.0) / 4.5), in_ = smoothstep(0.0, 1.0, best);
 	vec3 gold = vec3(1.0, 0.86, 0.52), pale = vec3(0.86, 0.92, 0.66);
 	c = mix(c, pale * (0.35 + 0.65 * dot(c, vec3(0.35))) * 1.25, line * 0.34 * u_fight.z);
 	c = mix(c, c * 1.10 + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);

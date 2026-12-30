@@ -240,20 +240,14 @@ void cactus()
 // ---------------------------------------------------------------- a town
 namespace {
 enum { G_STONE, G_ROOF, G_WOOD, G_CLOTH, G_COUNT };
-struct Style { float stone[3], roof[3], wood[3]; bool logs; float top[4]; float spire; };
-const Style STYLES[12] = { // by the game's numbers; top: what lies on it; spire: how pointed the roofs are
-	{ { .64f, .57f, .44f }, { .32f, .35f, .45f }, { .42f, .29f, .18f }, false, { .30f, .33f, .16f, .25f }, 1.00f },
-	{ { .52f, .52f, .43f }, { .30f, .43f, .20f }, { .40f, .30f, .18f }, false, { .21f, .30f, .11f, .60f }, 1.15f },
-	{ { .72f, .77f, .86f }, { .22f, .36f, .66f }, { .44f, .36f, .30f }, false, { .92f, .95f, 1.f, 1.f }, 2.00f },
-	{ { .33f, .19f, .16f }, { .42f, .10f, .06f }, { .24f, .15f, .11f }, false, { .08f, .06f, .06f, .5f }, 1.35f },
-	{ { .36f, .39f, .37f }, { .17f, .15f, .23f }, { .24f, .20f, .18f }, false, { .20f, .24f, .16f, .5f }, 1.90f },
-	{ { .43f, .36f, .39f }, { .33f, .16f, .28f }, { .30f, .22f, .18f }, false, { .16f, .13f, .16f, .3f }, 1.50f },
-	{ { .58f, .42f, .28f }, { .52f, .30f, .15f }, { .50f, .34f, .20f }, true, { .60f, .46f, .28f, .4f }, 0.90f },
-	{ { .46f, .40f, .29f }, { .50f, .45f, .23f }, { .42f, .32f, .19f }, true, { .24f, .32f, .12f, .6f }, 0.90f },
-	{ { .68f, .59f, .72f }, { .26f, .55f, .74f }, { .46f, .36f, .36f }, false, { .36f, .52f, .34f, .3f }, 1.80f },
-	{ { .42f, .40f, .38f }, { .30f, .24f, .19f }, { .34f, .25f, .18f }, true, { .22f, .30f, .16f, .5f }, 0.80f },
-	{ { .58f, .40f, .30f }, { .34f, .31f, .30f }, { .40f, .28f, .19f }, false, { .55f, .42f, .27f, .3f }, 1.00f },
-	{ { .62f, .64f, .68f }, { .40f, .32f, .26f }, { .46f, .34f, .23f }, true, { .90f, .94f, 1.f, .9f }, 1.20f },
+struct Style { float stone[3], roof[3], wood[3]; float top[4]; float cap, keep; };
+const Style STYLES[6] = { // knight, barbarian, sorceress, warlock, wizard, necromancer; top: what lies on it; cap, keep: how high the towers' and the keep's roofs are, 0: battlements
+	{ { .46f, .45f, .46f }, { .27f, .29f, .38f }, { .42f, .29f, .18f }, { .24f, .27f, .14f, .30f }, 0, 0 },
+	{ { .76f, .61f, .34f }, { .56f, .34f, .18f }, { .50f, .34f, .20f }, { .62f, .46f, .28f, .35f }, 0, 0 },
+	{ { .56f, .41f, .31f }, { .13f, .44f, .20f }, { .46f, .31f, .20f }, { .22f, .32f, .12f, .45f }, 34, 62 },
+	{ { .60f, .57f, .55f }, { .46f, .14f, .10f }, { .30f, .19f, .13f }, { .16f, .12f, .11f, .40f }, 0, 0 },
+	{ { .70f, .70f, .72f }, { .40f, .41f, .46f }, { .46f, .36f, .28f }, { .86f, .89f, .95f, .35f }, 0, 58 },
+	{ { .60f, .60f, .64f }, { .17f, .17f, .30f }, { .26f, .22f, .20f }, { .18f, .19f, .24f, .45f }, 0, 0 },
 };
 std::vector<uint32_t> G[G_COUNT];
 const Style* st;
@@ -322,7 +316,6 @@ void tower(float x, float y, float r, float h, float roof, int state) // round; 
 	});
 	for (int i = 0; i < 3; i++) window(x, y, a0 + i * 1.3f - 1.1f, r * 1.04f, h * (.34f + .17f * (i & 1)), 2.2f, 10);
 	if (roof <= 0) { merlons(x, y, r + 4, h); return; }
-	roof *= st->spire;
 	cone(x, y, r + 7, h - 1, h + roof), banner(x, y, h + roof);
 }
 void gable(float x, float y, float az, float hx, float hy, float z, float up) // a roof of two sides, its ridge along x
@@ -334,7 +327,7 @@ void gable(float x, float y, float az, float hx, float hy, float z, float up) //
 }
 void house(float x, float y, float az, float hx, float hy, float h, float up)
 {
-	in(st->logs ? G_WOOD : G_STONE, [&] { box(x, y, az, hx, hy, -6, h, st->logs ? PLANK : BRICK); });
+	in(G_STONE, [&] { box(x, y, az, hx, hy, -6, h, BRICK); });
 	gable(x, y, az, hx, hy, h, up);
 	for (int i = 0; i < (int)(hx / 13); i++) for (int e = 0; e < 2; e++) {
 		const float a = -hx + 13 + i * 26, b = az + 1.5707963f + e * 3.1415927f;
@@ -348,7 +341,7 @@ void wall(std::vector<P3> path, int state, P3 breach) // thick, with a way on to
 	std::vector<P3> p;
 	for (size_t i = 0; i + 1 < path.size(); i++) { const int n = std::max((int)(len(path[i + 1] - path[i]) / 5), 1); for (int k = 0; k < n; k++) p.push_back(mix(path[i], path[i + 1], k / (float)n)); }
 	p.push_back(path.back());
-	const int n = (int)p.size(), body = st->logs ? G_WOOD : G_STONE, mat = st->logs ? PLANK : BRICK;
+	const int n = (int)p.size(), body = G_STONE, mat = BRICK;
 	std::vector<P3> side(n);
 	std::vector<float> h(n), at(n);
 	for (int i = 0; i < n; i++) {
@@ -369,76 +362,64 @@ void wall(std::vector<P3> path, int state, P3 breach) // thick, with a way on to
 			face(z(a1, h[i]), z(b1, h[i + 1]), z(b2, h[i + 1]), z(a2, h[i]), mat, at[i]);
 			face(z(a2, -4), z(b2, -4), z(b2, h[i + 1]), z(a2, h[i]), mat, at[i]);
 			for (int e = 0; e < 2; e++) if (const int o = e ? i + 2 : i - 1; o < 0 || o >= n || h[o] <= 0) { const int q = e ? i + 1 : i; face(z(p[q] + side[q] * T, -4), z(p[q] - side[q] * T, -4), z(p[q] - side[q] * T, h[q]), z(p[q] + side[q] * T, h[q]), mat); }
-			if (h[i] > WALL_H * .97f && h[i + 1] > WALL_H * .97f && !st->logs) { // the battlements
+			if (h[i] > WALL_H * .97f && h[i + 1] > WALL_H * .97f) { // the battlements
 				const P3 m = mix(a1, b1, .5f) - side[i] * 2.4f;
 				const float az = atan2f(b1.y - a1.y, b1.x - a1.x);
 				box(m.x, m.y, az, len(b1 - a1) * .52f, 2.4f, WALL_H, WALL_H + 5, BRICK);
 				if (i % 3 != 2) box(m.x, m.y, az, len(b1 - a1) * .52f, 2.4f, WALL_H + 5, WALL_H + 14, BRICK);
 			}
 		}
-		if (st->logs) for (float s = 4; s < at.back(); s += 8) { // pointed logs
-			int i = 0;
-			while (i + 2 < n && at[i + 1] < s) i++;
-			if (h[i] <= 0) continue;
-			const P3 q = mix(p[i], p[i + 1], (s - at[i]) / std::max(at[i + 1] - at[i], .1f)) + side[i] * (T + 1);
-			ring(q.x, q.y, 4.4f, 4.2f, -4, h[i] + 8 + 5 * h3((int)s, 1, 2), PLANK, 8), ring(q.x, q.y, 4.2f, .2f, h[i] + 8 + 5 * h3((int)s, 1, 2), h[i] + 20, PLANK, 8);
-		}
 	});
 	if (state < 2) in(G_STONE, [&] { for (int i = 0; i < (state ? 7 : 22); i++) { const float a = rnd(0, 6.28f), d = rnd(4, state ? 30.f : 36.f), r = rnd(2.5f, state ? 5.f : 8.f); rock(breach.x + cosf(a) * d - (state ? 20 : 4), breach.y + sinf(a) * d * .8f, r, .8f); } });
 }
-void gate(int state) // in the west wall, the road through it; state: 3 shut, 2 opening, 1 open, 0 broken
+const float GATE_X = 404, GATE_Y = 256; // the road through it
+void gate(int state, int north, int south) // in the west wall, between its towers; state: 3 shut, 2 opening, 1 open, 0 broken
 {
-	const float x = 494, y0 = 299, y1 = 347, H = 92;
-	for (float y : { y0, y1 }) {
-		in(G_STONE, [&] {
-			box(x, y, 0, 19, 12, -4, H * .84f, BRICK), box(x, y, 0, 19, 12, H * .84f, H * .9f, BRICK, 3), box(x, y, 0, 22, 15, H * .9f, H, BRICK);
-			for (int i = 0; i < 4; i++) for (int e = -1; e <= 1; e += 2) box(x - 17 + i * 11.3f, y + e * 13, 0, 3.4f, 2.2f, H, H + 9, BRICK);
-			for (int e = -1; e <= 1; e += 2) box(x + e * 19.6f, y, 0, 2.2f, 4, H, H + 9, BRICK);
-		});
-		window(x, y - 1, 3.1415927f, 19, H * .5f, 2, 11);
-	}
+	const float x = GATE_X, y = GATE_Y;
 	in(G_STONE, [&] {
-		box(x, (y0 + y1) / 2, 0, 15, 14, 62, 80, BRICK);
-		for (int i = 0; i < 3; i++) box(x - 13, 312 + i * 11.f, 0, 2.2f, 3.4f, 80, 89, BRICK);
-		for (int i = 0; i < 8; i++) { const float a = 3.1415927f * (i + .5f) / 8; box(x, 323 + cosf(a) * 13.5f, 0, 14, 3.4f, 48 + sinf(a) * 9, 63, BRICK); } // the arch
+		box(x, y, 0, 13, 29, 62, 84, BRICK);
+		for (int i = 0; i < 5; i++) for (int e = -1; e <= 1; e += 2) box(x + e * 11, y - 22 + i * 11.f, 0, 2.2f, 3.4f, 84, 93, BRICK);
+		for (int i = 0; i < 12; i++) { const float a = 3.1415927f * (i + .5f) / 12; box(x, y + cosf(a) * 23, 0, 12, 3.6f, 44 + sinf(a) * 17, 63, BRICK); } // the arch
 	});
 	const float open = state == 3 ? 0.f : state == 2 ? .8f : 1.5707963f;
-	in(G_WOOD, [&] { // the bridge, hinged below
-		const P3 a = { x - 21, 311, 1 }, b = { x - 21, 335, 1 }, up = P3{ -sinf(open), 0, cosf(open) } * 50.f, t = P3{ -cosf(open), 0, -sinf(open) } * -2.f;
-		if (state) face(a, b, b + up, a + up, PLANK), face(a + t, b + t, b + up + t, a + up + t, PLANK), face(a + up, b + up, b + up + t, a + up + t, PLANK);
-		else for (int i = 0; i < 4; i++) { const P3 q = a + P3{ rnd(-3, 3), i * 6.f, 0 }; face(q, q + P3{ 0, 5, 0 }, q + P3{ rnd(-34, -14), 5.f + rnd(-2, 2), rnd(0, 3) }, q + P3{ rnd(-34, -14), rnd(-2, 2), rnd(0, 3) }, PLANK); }
-		if (state == 1 || state == 2) for (const P3& q : { a, b }) tube({ q + up * .9f, q + P3{ 2, 0, 58 } }, { .7f, .7f }, 5, PLANK);
+	in(G_WOOD, [&] { // the bridge over the moat, hinged below
+		const P3 a = { x - 15, y - 21, 1 }, b = { x - 15, y + 21, 1 }, up = P3{ -sinf(open), 0, cosf(open) } * 84.f, t = P3{ -cosf(open), 0, -sinf(open) } * -2.4f;
+		if (state) {
+			face(a, b, b + up, a + up, PLANK), face(a + t, b + t, b + up + t, a + up + t, PLANK), face(a + up, b + up, b + up + t, a + up + t, PLANK);
+			for (const P3& q : { a, b }) face(q, q + up, q + up + t, q + t, PLANK);
+		} else for (int i = 0; i < 7; i++) { const P3 q = a + P3{ rnd(-3, 3), i * 6.f, rnd(-9, 0) }; face(q, q + P3{ 0, 5, 0 }, q + P3{ rnd(-40, -14), 5.f + rnd(-2, 2), rnd(-16, 0) }, q + P3{ rnd(-40, -14), rnd(-2, 2), rnd(-16, 0) }, PLANK); }
+		if (state == 1 || state == 2) for (const P3& q : { a, b }) tube({ q + up * .9f, q + P3{ 2, 0, 66 } }, { .7f, .7f }, 5, PLANK);
 	});
+	tower(x, y - 42, 17, 100, st->cap, north), tower(x, y + 42, 17, 100, st->cap, south);
 }
 void town(const Siege& s)
 {
-	st = &STYLES[std::clamp(s.town, 0, 11)], s_r = 4711;
-	const bool logs = st->logs;
-	const P3 top = { 600, 108, 0 }, c1 = { 545, 200, 0 }, r1 = { 523, 240, 0 }, g0 = { 497, 290, 0 }, g1 = { 497, 356, 0 }, r2 = { 541, 448, 0 }, c2 = { 566, 490, 0 }, bot = { 640, 566, 0 };
-	auto west = [&](std::vector<P3> p, int part, P3 at) { wall(p, part < 0 ? 2 : s.part[part], at); };
-	wall({ { 1240, 108, 0 }, top }, 2, {});
-	west({ bot, { 590, 532, 0 }, c2 }, 12, { 588, 530, 0 }), west({ c2, r2 }, -1, {}), west({ r2, { 519, 406, 0 }, g1 }, 10, { 520, 407, 0 });
-	west({ g0, r1 }, 8, { 509, 268, 0 }), west({ r1, c1 }, -1, {}), west({ c1, { 564, 160, 0 }, top }, 6, { 566, 156, 0 });
-	gate(s.gate);
-	tower(r1.x, r1.y, 21, 86, logs || st->spire > 1.4f ? 34.f : 0.f, 2), tower(r2.x, r2.y, 21, 86, logs || st->spire > 1.4f ? 34.f : 0.f, 2);
-	tower(c1.x, c1.y, 14, 82, 40, 2), tower(c2.x, c2.y, 14, 82, 40, 2);
-	tower(top.x, top.y, 25, 118, 0, s.part[5]), tower(bot.x, bot.y, 25, 108, 0, s.part[13]);
+	st = &STYLES[std::clamp(s.town, 0, 5)], s_r = 4711;
+	const P3 top = { 492, 48, 0 }, t1 = { 448, 131, 0 }, g0 = { GATE_X, GATE_Y - 42, 0 }, g1 = { GATE_X, GATE_Y + 42, 0 }, t2 = { 448, 381, 0 }, bot = { 494, 470, 0 };
+	wall({ { 1050, 48, 0 }, top }, 2, {});
+	wall({ bot, { 470, 424, 0 }, t2 }, s.part[PART_WALL + 3], { 470, 424, 0 }), wall({ t2, { 424, 340, 0 }, g1 }, s.part[PART_WALL + 2], { 425, 341, 0 });
+	wall({ g0, { 424, 172, 0 }, t1 }, s.part[PART_WALL + 1], { 425, 171, 0 }), wall({ t1, { 470, 88, 0 }, top }, s.part[PART_WALL], { 470, 88, 0 });
+	gate(s.gate, s.part[PART_GATE], s.part[PART_GATE + 1]);
+	tower(t1.x, t1.y, 19, 112, st->cap, s.part[PART_TOWER]), tower(t2.x, t2.y, 19, 112, st->cap, s.part[PART_TOWER + 1]);
+	tower(top.x, top.y, 20, 92, st->cap, 2), tower(bot.x, bot.y, 20, 92, st->cap, 2);
 	// the keep and the town behind it
-	const float kx = 862, ky = 330;
-	const float ruin = s.part[14] ? 1.f : .6f;
+	const float kx = KEEP_X, ky = KEEP_Y;
+	const bool whole = s.part[PART_KEEP] != 0;
+	const float ruin = whole ? 1.f : .6f;
 	in(G_STONE, [&] {
-		box(kx, ky, 0, 56, 46, -4, 150 * ruin, BRICK), box(kx, ky, 0, 56, 46, 150 * ruin, 158 * ruin, BRICK, 4);
-		if (s.part[14]) for (int i = 0; i < 9; i++) for (int e = -1; e <= 1; e += 2) box(kx - 52 + i * 13.f, ky + e * 48, 0, 4, 2.4f, 158, 170, BRICK), box(kx + e * 58, ky - 46 + i * 11.5f, 0, 2.4f, 3.6f, 158, 170, BRICK);
+		box(kx, ky, 0, 50, 44, -4, 150 * ruin, BRICK), box(kx, ky, 0, 50, 44, 150 * ruin, 158 * ruin, BRICK, 4);
+		if (whole) for (int i = 0; i < 9; i++) for (int e = -1; e <= 1; e += 2) box(kx - 46 + i * 11.5f, ky + e * 46, 0, 3.8f, 2.4f, 158, 170, BRICK), box(kx + e * 52, ky - 44 + i * 11.f, 0, 2.4f, 3.6f, 158, 170, BRICK);
 	});
-	for (int i = 0; i < 4; i++) tower(kx + (i & 1 ? 56 : -56), ky + (i & 2 ? 46 : -46), 17, i ? 192 : 176, i == 0 ? 0.f : 58.f, s.part[14] ? 2 : i & 1);
-	for (int i = 0; i < 4; i++) for (int j = 0; j < 2; j++) window(kx - 30 + i * 20.f, ky, 1.5707963f, 46, 50 + j * 48.f, 3.4f, 15), window(kx, ky - 24 + i * 16.f, 3.1415927f, 56, 50 + j * 48.f, 3.2f, 15);
-	if (s.part[14]) tower(kx + 14, ky - 4, 24, 236, 84, 2);
-	static const float HOUSE[][7] = { { 700, 40, 0, 0, 0, 0, 0 }, { 880, 200, .1f, 44, 26, 62, 40 }, { 990, 170, -.3f, 34, 24, 52, 36 }, { 1010, 300, 1.4f, 40, 26, 66, 44 }, { 1090, 230, .2f, 46, 28, 74, 46 }, { 960, 440, .15f, 38, 24, 50, 34 }, { 1080, 380, -.2f, 42, 28, 60, 42 }, { 880, 500, 0, 34, 22, 44, 30 }, { 1160, 320, 1.3f, 40, 26, 70, 44 }, { 790, 176, 0, 26, 18, 42, 28 } };
-	for (auto& h : HOUSE) if (h[3] > 0) house(h[0], h[1], h[2], h[3], h[4], h[5], h[6]);
-	tower(1130, 150, 26, 210, 80, 2), tower(1000, 236, 18, 170, 66, 2);
+	for (int i = 0; i < 4; i++) tower(kx + (i & 1 ? 50 : -50), ky + (i & 2 ? 44 : -44), 16, i ? 188 : 176, st->keep * .8f, whole ? 2 : i & 1);
+	for (int i = 0; i < 4; i++) for (int j = 0; j < 2; j++) window(kx - 28 + i * 18.f, ky, 1.5707963f, 44, 46 + j * 48.f, 3.2f, 14), window(kx, ky - 22 + i * 15.f, 3.1415927f, 50, 46 + j * 48.f, 3, 14);
+	if (whole) tower(kx + 12, ky - 4, 22, 232, st->keep, 2);
+	const float up = 1 + st->keep / 120;
+	static const float HOUSE[][7] = { { 690, 110, .1f, 42, 25, 60, 38 }, { 800, 96, -.3f, 34, 24, 52, 36 }, { 824, 226, 1.4f, 38, 25, 64, 42 }, { 900, 150, .2f, 44, 27, 72, 44 }, { 772, 366, .15f, 36, 23, 50, 34 }, { 890, 300, -.2f, 40, 25, 58, 40 }, { 700, 420, -.1f, 38, 24, 52, 36 }, { 860, 440, .3f, 42, 26, 56, 40 }, { 980, 380, 0, 40, 26, 60, 40 } };
+	for (auto& h : HOUSE) house(h[0], h[1], h[2], h[3], h[4], h[5], h[6] * up);
+	tower(940, 76, 24, 200, st->keep, 2), tower(812, 162, 17, 166, st->keep, 2);
 }
 // ---- ships
-const Style SHIP = { { .13f, .13f, .14f }, { .80f, .74f, .62f }, { .44f, .29f, .18f }, true, { .3f, .3f, .3f, 0 }, 1 };
+const Style SHIP = { { .13f, .13f, .14f }, { .80f, .74f, .62f }, { .44f, .29f, .18f }, { .3f, .3f, .3f, 0 }, 0, 0 };
 void rope(P3 a, P3 b, float r = .8f, float sag = 0) { std::vector<P3> p; for (int i = 0; i <= (sag > 0 ? 8 : 1); i++) { const float t = i / (sag > 0 ? 8.f : 1.f); P3 q = mix(a, b, t); q.z -= sag * 4 * t * (1 - t); p.push_back(q); } in(G_ROOF, [&] { tube(p, std::vector<float>(p.size(), r), 5, PLANK); }); }
 void hull(const std::vector<P3>& path, float h, float gap0 = 1e9f, float gap1 = 1e9f) // its side, the deck to the left of the path; h: the bulwark; gaps in it, by y
 {
@@ -500,50 +481,29 @@ void mast(float x, float y, float rail, float yaw) // rail: where its shrouds ar
 		for (int k = 1; k < 21; k++) rope(mix(f[0], top, k / 24.f), mix(f[4], top, k / 24.f), .55f);
 	}
 }
-void ship(int ships)
+void ship() // its place: as if the field were 780 wide, moved by SHIP_X
 {
 	st = &SHIP, s_r = 4711;
-	if (ships == 1) {
-		const float y0 = SHIP_Y - 350;
-		std::vector<P3> p;
-		for (float x = -640; x <= 1421; x += 40) { const float t = std::max({ (x - 1000) / 420, (-x - 420) / 420, 0.f }); p.push_back({ x, SHIP_Y - (350 - 330 * std::min(t * t, 1.f)), 0 }); }
-		hull(std::vector<P3>(p.rbegin(), p.rend()), 34);
-		for (P3& q : p) q.y = 2 * SHIP_Y - q.y;
-		hull(p, 15);
-		mast(150, y0 + 74, y0 + 2, .10f), mast(690, y0 + 74, y0 + 2, -.06f);
-		for (float x : { -70.f, 330.f, 470.f, 850.f, 1010.f }) cannon(x, y0 + 26, -1.5707963f);
-		barrel(395, y0 + 26), barrel(420, y0 + 34), barrel(404, y0 + 52), barrel(930, y0 + 40), barrel(905, y0 + 58), barrel(-10, y0 + 30);
-		crate(545, y0 + 30, .2f, 17), crate(580, y0 + 36, -.1f, 14), crate(556, y0 + 32, .5f, 12, 34), crate(-130, y0 + 60, .3f, 20), crate(-170, y0 + 50, .1f, 16), crate(1060, y0 + 70, .4f, 20);
-		in(G_WOOD, [&] { // the raised decks at both ends
-			for (int e = 0; e < 2; e++) {
-				const float x = e ? 1240.f : -420.f, near_ = e ? x - 180 : x + 180;
-				box(x, SHIP_Y, 0, 180, 330, 0, 96, PLANK), box(near_, SHIP_Y, 0, 4, 334, 88, 97, PLANK);
-				for (int i = 0; i < 17; i++) box(near_, SHIP_Y - 320 + i * 40.f, 0, 3, 3, 96, 124, PLANK);
-				box(near_, SHIP_Y, 0, 4.5f, 332, 124, 129, PLANK);
-				for (int i = 0; i < 7; i++) box(near_ + (e ? -1.f : 1.f) * (8 + i * 11.f), y0 + 150, 0, 6, 34, 0, 90 - i * 13.f, PLANK); // stairs
-			}
-		});
-		for (int e = 0; e < 2; e++) for (float y : { y0 + 70, y0 + 250, y0 + 430 }) window(e ? 1060.f : -240.f, y, e ? 3.1415927f : 0.f, 1, 40, 11, 26);
-		return;
-	}
-	const float G0 = 198, G1 = 446;
-	std::vector<P3> l, r;
-	for (float y = -420; y <= 1000; y += 20) l.push_back({ ship_gap(-1, y), y, 0 }), r.push_back({ ship_gap(1, y), y, 0 });
-	hull(std::vector<P3>(l.begin(), l.end()), 15, G0, G1), hull(std::vector<P3>(r.rbegin(), r.rend()), 15, G0, G1);
-	in(G_WOOD, [&] { // gangways
-		for (float y : { G0, G1 }) for (int i = 0; i < 4; i++) box(396 + rnd(-2, 2), y - 13.5f + i * 9.f, 1.5707963f + rnd(-.02f, .02f), 4.1f, 46, 1.5f, 5, PLANK);
-	});
-	mast(120, -70, -150, 1.4f), mast(690, -70, -150, 1.7f);
-	for (float y : { 20.f, -60.f }) cannon(ship_gap(-1, y) - 24, y, 0), cannon(ship_gap(1, y) + 24, y, 3.1415927f);
-	barrel(230, -30), barrel(255, -38), barrel(246, -12), barrel(560, -30), barrel(585, -22), crate(200, -50, .3f, 18), crate(800, -20, .2f, 18), crate(20, -20, .5f, 20), crate(836, -40, -.2f, 14), barrel(-30, -6), barrel(-60, 10), barrel(870, 10);
-	in(G_WOOD, [&] { // their forecastles, behind
-		for (int e = -1; e <= 1; e += 2) {
-			const float x = 396 + e * 420.f;
-			box(x, -300, 0, 330, 130, 0, 84, PLANK), box(x, -170, 0, 334, 4, 76, 85, PLANK), box(x, -170, 0, 332, 4.5f, 112, 117, PLANK);
-			for (int i = 0; i < 17; i++) box(x - 320 + i * 40.f, -170, 0, 3, 3, 84, 112, PLANK);
+	const float y0 = SHIP_Y - SHIP_R;
+	std::vector<P3> p;
+	for (float x = -640; x <= 1421; x += 40) { const float t = std::max({ (x - 1000) / 420, (-x - 420) / 420, 0.f }); p.push_back({ x, SHIP_Y - (SHIP_R - (SHIP_R - 20) * std::min(t * t, 1.f)), 0 }); }
+	hull(std::vector<P3>(p.rbegin(), p.rend()), 34);
+	for (P3& q : p) q.y = 2 * SHIP_Y - q.y;
+	hull(p, 15);
+	mast(150, y0 + 74, y0 + 2, .10f), mast(690, y0 + 74, y0 + 2, -.06f);
+	for (float x : { -70.f, 330.f, 470.f, 850.f, 1010.f }) cannon(x, y0 + 26, -1.5707963f);
+	barrel(395, y0 + 26), barrel(420, y0 + 34), barrel(404, y0 + 52), barrel(930, y0 + 40), barrel(905, y0 + 58), barrel(-10, y0 + 30);
+	crate(545, y0 + 30, .2f, 17), crate(580, y0 + 36, -.1f, 14), crate(556, y0 + 32, .5f, 12, 34), crate(-130, y0 + 60, .3f, 20), crate(-170, y0 + 50, .1f, 16), crate(1060, y0 + 70, .4f, 20);
+	in(G_WOOD, [&] { // the raised decks at both ends
+		for (int e = 0; e < 2; e++) {
+			const float x = e ? 1240.f : -420.f, near_ = e ? x - 180 : x + 180;
+			box(x, SHIP_Y, 0, 180, SHIP_R - 20, 0, 96, PLANK), box(near_, SHIP_Y, 0, 4, SHIP_R - 16, 88, 97, PLANK);
+			for (int i = 0; i < 15; i++) box(near_, SHIP_Y - 280 + i * 40.f, 0, 3, 3, 96, 124, PLANK);
+			box(near_, SHIP_Y, 0, 4.5f, SHIP_R - 18, 124, 129, PLANK);
+			for (int i = 0; i < 7; i++) box(near_ + (e ? -1.f : 1.f) * (8 + i * 11.f), y0 + 150, 0, 6, 34, 0, 90 - i * 13.f, PLANK); // stairs
 		}
 	});
-	for (int e = -1; e <= 1; e += 2) for (int i = 0; i < 4; i++) window(396 + e * 420.f - 210 + i * 140.f, -300, 1.5707963f, 130, 34, 12, 26);
+	for (int e = 0; e < 2; e++) for (float y : { y0 + 70, y0 + 230, y0 + 390 }) window(e ? 1060.f : -240.f, y, e ? 3.1415927f : 0.f, 1, 40, 11, 26);
 }
 }
 
@@ -780,20 +740,20 @@ void nature_draw(const MapData& m, const Siege& siege, float night) // the progr
 	glBindVertexArray(s_vao);
 	for (int i = 0; i < M_COUNT; i++) if (part[i].n && (i != M_TORCH || night > .1f)) glDrawElementsInstancedBaseInstance(GL_TRIANGLES, s_mesh[i].count, GL_UNSIGNED_INT, (void*)(size_t)(s_mesh[i].first * 4), part[i].n, part[i].first);
 	if (siege.town < 0 && !siege.ship) return;
-	const Style& s = siege.ship ? SHIP : STYLES[std::clamp(siege.town, 0, 11)];
+	const Style& s = siege.ship ? SHIP : STYLES[std::clamp(siege.town, 0, 5)];
 	static Siege was;
 	static uint32_t first[G_COUNT + 1];
 	if (memcmp(&was, &siege, sizeof was)) { // built anew when a stone moved
 		was = siege;
 		const uint32_t seed = s_r;
-		if (siege.ship) ship(siege.ship); else town(siege);
+		if (siege.ship) ship(); else town(siege);
 		s_r = seed;
 		std::vector<uint32_t> all;
 		for (int g = 0; g < G_COUNT; g++) first[g] = (uint32_t)all.size(), all.insert(all.end(), G[g].begin(), G[g].end()), G[g].clear();
 		first[G_COUNT] = (uint32_t)all.size();
 		Plant at[G_COUNT];
 		const float flag[3] = { (siege.flag >> 16 & 255) / 255.f, (siege.flag >> 8 & 255) / 255.f, (siege.flag & 255) / 255.f }, *c[G_COUNT] = { s.stone, s.roof, s.wood, flag };
-		for (int g = 0; g < G_COUNT; g++) at[g] = { (float)m.ox, (float)m.oy, 0, 0, c[g][0], c[g][1], c[g][2], 1, 0 };
+		for (int g = 0; g < G_COUNT; g++) at[g] = { m.ox + (siege.ship ? SHIP_X : 0.f), (float)m.oy, 0, 0, c[g][0], c[g][1], c[g][2], 1, 0 };
 		if (!s_town_vao) glCreateVertexArrays(1, &s_town_vao), glCreateBuffers(3, s_town_buf), layout(s_town_vao, s_town_buf);
 		glNamedBufferData(s_town_buf[0], V.size() * sizeof(Vtx), V.data(), GL_STATIC_DRAW), glNamedBufferData(s_town_buf[1], all.size() * 4, all.data(), GL_STATIC_DRAW), glNamedBufferData(s_town_buf[2], sizeof at, at, GL_STATIC_DRAW);
 		logf("town %d: %u triangles", siege.town, (unsigned)all.size() / 3);

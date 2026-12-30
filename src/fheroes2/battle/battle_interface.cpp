@@ -55,6 +55,7 @@
 #include "game_assets.h"
 #include "game_hotkeys.h"
 #include "ground.h"
+#include "hd2d_battle.h"
 #include "heroes_base.h"
 #include "interface_list.h"
 #include "localevent.h"
@@ -1092,6 +1093,7 @@ fheroes2::Point Battle::OpponentSprite::GetCastPosition() const
 void Battle::OpponentSprite::Redraw( fheroes2::Image & dst ) const
 {
     const fheroes2::Sprite & hero = Assets::getImage( _heroIcnId, _currentAnim.getFrame() );
+    const hd2d::BattlePart part( _isFlippedHorizontally ? hd2d::BattleThing::RIGHT_HERO : hd2d::BattleThing::LEFT_HERO );
 
     fheroes2::Point offset( _offset );
     if ( _heroBase->isCaptain() ) {
@@ -1382,17 +1384,6 @@ Battle::Interface::Interface( Arena & battleArena, const int32_t tileIndex )
 {
     Cursor::Get().SetThemes( Cursor::WAR_POINTER );
 
-    // border
-    const fheroes2::Display & display = fheroes2::Display::instance();
-
-    _interfacePosition = { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2,
-                           _surfaceInnerArea.width, _surfaceInnerArea.height };
-    border.SetPosition( _interfacePosition.x - fheroes2::borderWidthPx, _interfacePosition.y - fheroes2::borderWidthPx, fheroes2::Display::DEFAULT_WIDTH,
-                        fheroes2::Display::DEFAULT_HEIGHT );
-
-    // damage info popup
-    popup.setBattleUIRect( _interfacePosition );
-
     // cover
     const Maps::Tile & tile = world.getTile( tileIndex );
 
@@ -1480,29 +1471,9 @@ Battle::Interface::Interface( Arena & battleArena, const int32_t tileIndex )
         _defendingOpponent = std::make_unique<OpponentSprite>( _surfaceInnerArea, opponent, true );
     }
 
-    if ( Arena::GetCastle() ) {
-        _ballistaTowerRect = fheroes2::Rect{ _interfacePosition.x + 570, _interfacePosition.y + 145, 70, 160 };
-    }
-
-    const fheroes2::Rect & area = border.GetArea();
-
-    const fheroes2::Rect & settingsRect = _buttonSettings.area();
-    const int32_t satusOffsetY = area.y + area.height - settingsRect.height - _buttonAuto.area().height;
-    _buttonAuto.setPosition( area.x, satusOffsetY );
-    _buttonSettings.setPosition( area.x, area.y + area.height - settingsRect.height );
-
     _buttonSkip.setICNInfo( ICN::TEXTBAR, 0, 1 );
-    _buttonSkip.setPosition( area.x + area.width - _buttonSkip.area().width, area.y + area.height - _buttonSkip.area().height );
-
-    status.setPosition( area.x + settingsRect.width, satusOffsetY );
 
     listlog = std::make_unique<StatusListBox>();
-
-    const int32_t battlefieldHeight = area.height - status.height;
-
-    if ( listlog ) {
-        listlog->SetPosition( area.x, area.y + battlefieldHeight );
-    }
     status.setLogs( listlog.get() );
 
     // As `_battleGround` and '_mainSurface' are used to prepare battlefield screen to render on display they do not need to have a transform layer.
@@ -1510,10 +1481,101 @@ Battle::Interface::Interface( Arena & battleArena, const int32_t tileIndex )
     _mainSurface._disableTransformLayer();
 
     // Battlefield area excludes the lower part where the status log is located.
-    _mainSurface.resize( area.width, battlefieldHeight );
-    _battleGround.resize( area.width, battlefieldHeight );
+    const int32_t battlefieldHeight = _surfaceInnerArea.height - status.height;
+    _mainSurface.resize( _surfaceInnerArea.width, battlefieldHeight );
+    _battleGround.resize( _surfaceInnerArea.width, battlefieldHeight );
+
+    hd2d::startBattle( { &_mainSurface, &_hexagonShadow, &_hexagonGridShadow, &_hexagonHighlightShadow, &_hexagonCursorShadow, tileIndex, _battleGroundIcn,
+                         _borderObjectsIcn, _applyUnderwaterEffect } );
+    _setLayout();
 
     AudioManager::ResetAudio();
+}
+
+void Battle::Interface::_setLayout()
+{
+    const fheroes2::Display & display = fheroes2::Display::instance();
+
+    _interfacePosition = { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, ( display.height() - fheroes2::Display::DEFAULT_HEIGHT ) / 2,
+                           _surfaceInnerArea.width, _surfaceInnerArea.height };
+    // The window whose lower part has the buttons and messages.
+    fheroes2::Rect area = _interfacePosition;
+
+    if ( hd2d::isBattleOn() ) {
+        // The battlefield fills the whole screen: the flat one has a place outside of it.
+        area.y = display.height() - area.height;
+        _interfacePosition.x = display.width() + 1000;
+        _interfacePosition.y = 0;
+    }
+
+    border.SetPosition( _interfacePosition.x - fheroes2::borderWidthPx, _interfacePosition.y - fheroes2::borderWidthPx, fheroes2::Display::DEFAULT_WIDTH,
+                        fheroes2::Display::DEFAULT_HEIGHT );
+
+    // damage info popup
+    popup.setBattleUIRect( _interfacePosition );
+
+    if ( Arena::GetCastle() ) {
+        _ballistaTowerRect = fheroes2::Rect{ _interfacePosition.x + 570, _interfacePosition.y + 145, 70, 160 };
+    }
+
+    const fheroes2::Rect & settingsRect = _buttonSettings.area();
+    const int32_t satusOffsetY = area.y + area.height - settingsRect.height - _buttonAuto.area().height;
+    _buttonAuto.setPosition( area.x, satusOffsetY );
+    _buttonSettings.setPosition( area.x, area.y + area.height - settingsRect.height );
+    _buttonSkip.setPosition( area.x + area.width - _buttonSkip.area().width, area.y + area.height - _buttonSkip.area().height );
+
+    status.setPosition( area.x + settingsRect.width, satusOffsetY );
+    listlog->SetPosition( area.x, area.y + area.height - status.height );
+}
+
+void Battle::Interface::_openWindow()
+{
+    if ( hd2d::isBattleOn() ) {
+        const fheroes2::Display & display = fheroes2::Display::instance();
+        _background = std::make_unique<fheroes2::StandardWindow>( 0, 0, display.width(), display.height(), false );
+    }
+    else {
+        _background = std::make_unique<fheroes2::StandardWindow>( fheroes2::Display::DEFAULT_WIDTH, fheroes2::Display::DEFAULT_HEIGHT, false );
+    }
+}
+
+const fheroes2::Rect & Battle::Interface::GetInterfaceRoi() const
+{
+    assert( _background );
+    return _background->activeArea();
+}
+
+fheroes2::Rect Battle::Interface::_getTurnOrderDialogRoi() const
+{
+    if ( !hd2d::isBattleOn() ) {
+        return border.GetRect();
+    }
+
+    // The order of units is above or below this area.
+    constexpr int32_t offset = turnOrderMonsterIconSize + 7;
+    const fheroes2::Display & display = fheroes2::Display::instance();
+    return { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, offset, fheroes2::Display::DEFAULT_WIDTH, display.height() - status.height - 2 * offset };
+}
+
+void Battle::Interface::_moveMouseToBattlefield() const
+{
+    if ( !hd2d::isBattleOn() ) {
+        return;
+    }
+
+    const fheroes2::Display & display = fheroes2::Display::instance();
+    const fheroes2::Rect bar{ ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, display.height() - status.height, fheroes2::Display::DEFAULT_WIDTH,
+                              status.height };
+
+    LocalEvent::Get().mapMousePositions( [this, &bar]( const fheroes2::Point & point ) {
+        if ( ( bar & point ) || ( listlog->isOpenLog() && ( listlog->GetArea() & point ) )
+             || ( Settings::Get().getBattleTurnOrderState() != BattleTurnOrderState::OFF && ( _turnOrder.getRenderingRoi() & point ) ) ) {
+            return point;
+        }
+
+        const fheroes2::Point fieldPoint = hd2d::getBattleFieldPoint( point );
+        return ( fieldPoint.x < 0 ) ? fheroes2::Point{ -1, -1 } : ( _interfacePosition.getPosition() + fieldPoint );
+    } );
 }
 
 Battle::Interface::~Interface()
@@ -1525,7 +1587,7 @@ Battle::Interface::~Interface()
     _turnOrder.restore();
 
     // Fade-out battlefield.
-    const bool isDefaultScreenSize = fheroes2::Display::instance().isDefaultSize();
+    const bool isDefaultScreenSize = fheroes2::Display::instance().isDefaultSize() || hd2d::isBattleOn();
 
     fheroes2::fadeOutDisplay( _background->activeArea(), !isDefaultScreenSize );
 
@@ -1538,6 +1600,8 @@ Battle::Interface::~Interface()
 
         Game::setDisplayFadeIn();
     }
+
+    hd2d::endBattle();
 }
 
 void Battle::Interface::SetOrderOfUnits( const std::shared_ptr<const Units> & units )
@@ -1578,13 +1642,13 @@ void Battle::Interface::UpdateContourColor()
 void Battle::Interface::fullRedraw()
 {
     if ( !_background ) {
-        _background = std::make_unique<fheroes2::StandardWindow>( fheroes2::Display::DEFAULT_WIDTH, fheroes2::Display::DEFAULT_HEIGHT, false );
+        _openWindow();
     }
 
     fheroes2::Display & display = fheroes2::Display::instance();
 
     // Fade-out game screen only for 640x480 resolution.
-    const bool isDefaultScreenSize = display.isDefaultSize();
+    const bool isDefaultScreenSize = display.isDefaultSize() || hd2d::isBattleOn();
     if ( isDefaultScreenSize ) {
         fheroes2::fadeOutDisplay();
     }
@@ -1631,6 +1695,20 @@ void Battle::Interface::Redraw()
 
 void Battle::Interface::RedrawPartialStart()
 {
+    if ( hd2d::isBattleSwitched() ) {
+        // The window has another size now.
+        _turnOrder.restore();
+        _turnOrder.clear();
+        _background.reset();
+
+        fheroes2::Display & display = fheroes2::Display::instance();
+        fheroes2::Fill( display, 0, 0, display.width(), display.height(), 0 );
+        _setLayout();
+        _openWindow();
+        display.updateNextRenderRoi( { 0, 0, display.width(), display.height() } );
+    }
+    hd2d::startBattlePicture( arena.GetICNCovr(), _bridgeAnimation.animationIsRequired ? _bridgeAnimation.currentFrameId : 0, _currentUnit );
+
     RedrawCover();
     RedrawArmies();
 }
@@ -1640,11 +1718,13 @@ void Battle::Interface::RedrawPartialFinish()
     redrawPreRender();
 
     auto & display = fheroes2::Display::instance();
-    display.render( fheroes2::getBoundaryRect( _interfacePosition, _turnOrder.getRenderingRoi() ) );
+    display.render( hd2d::isBattleOn() ? _background->activeArea() : fheroes2::getBoundaryRect( _interfacePosition, _turnOrder.getRenderingRoi() ) );
 }
 
 void Battle::Interface::redrawPreRender()
 {
+    const bool isBattleIn3D = hd2d::showBattle();
+
     const auto turnOrderState = Settings::Get().getBattleTurnOrderState();
     if ( turnOrderState != BattleTurnOrderState::OFF ) {
         const Unit * unit = nullptr;
@@ -1652,7 +1732,7 @@ void Battle::Interface::redrawPreRender()
         if ( cell != nullptr ) {
             unit = cell->GetUnit();
         }
-        _turnOrder.redraw( _currentUnit, _contourColor, unit, _mainSurface, border.GetRect(), ( turnOrderState == BattleTurnOrderState::TOP ) );
+        _turnOrder.redraw( _currentUnit, _contourColor, unit, _mainSurface, _getTurnOrderDialogRoi(), ( turnOrderState == BattleTurnOrderState::TOP ) );
     }
     else {
         // If the option is being turned off we need to restore the background and clear the restorer to avoid repeating the same image operation.
@@ -1672,7 +1752,9 @@ void Battle::Interface::redrawPreRender()
     }
 #endif
 
-    fheroes2::Copy( _mainSurface, 0, 0, fheroes2::Display::instance(), _interfacePosition.x, _interfacePosition.y, _mainSurface.width(), _mainSurface.height() );
+    if ( !isBattleIn3D ) {
+        fheroes2::Copy( _mainSurface, 0, 0, fheroes2::Display::instance(), _interfacePosition.x, _interfacePosition.y, _mainSurface.width(), _mainSurface.height() );
+    }
     RedrawInterface();
 }
 
@@ -1866,6 +1948,7 @@ void Battle::Interface::RedrawArmies()
             // Render the overlay sprite for units in current cell row above all units in this and upper rows.
             for ( const Battle::UnitSpellEffectInfo * overlaySprite : troopOverlaySpriteBeforeWall ) {
                 assert( overlaySprite->icnId != ICN::UNKNOWN );
+                const hd2d::BattlePart part( hd2d::BattleThing::ON_UNIT, overlaySprite->unitId );
                 const fheroes2::Sprite & spellSprite = Assets::getImage( overlaySprite->icnId, overlaySprite->icnIndex );
                 fheroes2::Blit( spellSprite, _mainSurface, overlaySprite->position.x, overlaySprite->position.y, overlaySprite->isReflectedImage );
             }
@@ -1895,6 +1978,7 @@ void Battle::Interface::RedrawArmies()
             // Render the overlay sprite for units in current cell row above all units in this and upper rows.
             for ( const Battle::UnitSpellEffectInfo * overlaySprite : troopOverlaySpriteAfterWall ) {
                 assert( overlaySprite->icnId != ICN::UNKNOWN );
+                const hd2d::BattlePart part( hd2d::BattleThing::ON_UNIT, overlaySprite->unitId );
                 const fheroes2::Sprite & spellSprite = Assets::getImage( overlaySprite->icnId, overlaySprite->icnIndex );
                 fheroes2::Blit( spellSprite, _mainSurface, overlaySprite->position.x, overlaySprite->position.y, overlaySprite->isReflectedImage );
             }
@@ -1966,6 +2050,7 @@ void Battle::Interface::RedrawArmies()
             // Render the overlay sprite for units in current cell row above all units in this and upper rows.
             for ( const Battle::UnitSpellEffectInfo * overlaySprite : troopOverlaySprite ) {
                 assert( overlaySprite->icnId != ICN::UNKNOWN );
+                const hd2d::BattlePart part( hd2d::BattleThing::ON_UNIT, overlaySprite->unitId );
                 const fheroes2::Sprite & spellSprite = Assets::getImage( overlaySprite->icnId, overlaySprite->icnIndex );
                 fheroes2::Blit( spellSprite, _mainSurface, overlaySprite->position.x, overlaySprite->position.y, overlaySprite->isReflectedImage );
             }
@@ -2015,6 +2100,7 @@ void Battle::Interface::RedrawOpponentsFlags()
     };
 
     if ( _attackingOpponent ) {
+        const hd2d::BattlePart part( hd2d::BattleThing::LEFT_HERO, 1 );
         const int icn = getFlagIcn( arena.getAttackingForce().GetColor() );
         const fheroes2::Sprite & flag = Assets::getImage( icn, ICN::getAnimatedIcnIndex( icn, 0, _flagAnimationFrameIndex ) );
         fheroes2::Blit( flag, _mainSurface, _attackingOpponent->Offset().x + OpponentSprite::LEFT_HERO_X_OFFSET + flag.x(),
@@ -2022,6 +2108,7 @@ void Battle::Interface::RedrawOpponentsFlags()
     }
 
     if ( _defendingOpponent ) {
+        const hd2d::BattlePart part( hd2d::BattleThing::RIGHT_HERO, 1 );
         const int icn = getFlagIcn( arena.getDefendingForce().GetColor() );
         const fheroes2::Sprite & flag = Assets::getImage( icn, ICN::getAnimatedIcnIndex( icn, 0, _flagAnimationFrameIndex ) );
         fheroes2::Blit( flag, _mainSurface,
@@ -2032,6 +2119,7 @@ void Battle::Interface::RedrawOpponentsFlags()
 
 void Battle::Interface::RedrawTroopSprite( const Unit & unit )
 {
+    const hd2d::BattlePart part( hd2d::BattleThing::UNIT, unit );
     const bool isCurrentMonsterAction = ( _currentUnit == &unit && _spriteInsteadCurrentUnit != nullptr );
 
     const fheroes2::Sprite & monsterSprite = isCurrentMonsterAction ? *_spriteInsteadCurrentUnit : Assets::getImage( unit.GetMonsterSprite(), unit.GetFrame() );
@@ -2126,8 +2214,8 @@ fheroes2::Point Battle::Interface::_drawTroopSprite( const Unit & unit, const fh
 bool Battle::Interface::_drawTroopSpriteWithMoatMask( const Unit & unit, const fheroes2::Sprite & sprite, const fheroes2::Point & offset,
                                                       const fheroes2::Point & movementDelta, const CellDirection movementDirection )
 {
-    if ( _flyingUnit == &unit ) {
-        // Flying units in motion don't interact with the moat.
+    if ( _flyingUnit == &unit || hd2d::isBattleOn() ) {
+        // Flying units in motion don't interact with the moat. And in 3D it has a real depth.
         return false;
     }
 
@@ -2234,6 +2322,10 @@ void Battle::Interface::drawHitPointsBar( fheroes2::Image & output, const fheroe
 
 void Battle::Interface::RedrawTroopCount( const Unit & unit, const bool isHitPointsBarEnabled )
 {
+    if ( hd2d::addBattleLabel( unit, GetIndexIndicator( unit ) ) ) {
+        return;
+    }
+
     const fheroes2::Rect & rt = unit.GetRectPosition();
     const fheroes2::Sprite & bar = Assets::getImage( ICN::TEXTBAR, GetIndexIndicator( unit ) );
     const bool isReflected = unit.isReflect();
@@ -2273,6 +2365,7 @@ void Battle::Interface::RedrawTroopCount( const Unit & unit, const bool isHitPoi
 
 void Battle::Interface::RedrawCover()
 {
+    const hd2d::BattlePart part( hd2d::BattleThing::NOTHING );
     _redrawCoverStatic();
 
     const Bridge * bridge = Arena::GetBridge();
@@ -2569,6 +2662,7 @@ void Battle::Interface::_redrawCoverStatic()
     fheroes2::Copy( _battleGround, _mainSurface );
 
     if ( _applyUnderwaterEffect ) {
+        const hd2d::BattlePart part( hd2d::BattleThing::NOTHING );
         const fheroes2::Sprite & bubbles = Assets::getImage( ICN::SHIP_BATTLEFIELD_UNDERWATER_BUBBLES, _backgroundAnimationFrame % 24 );
         fheroes2::Blit( bubbles, 0, 0, _mainSurface, 32, 0, bubbles.width(), bubbles.height() );
     }
@@ -2657,6 +2751,7 @@ void Battle::Interface::_redrawCoverStatic()
 void Battle::Interface::RedrawCastle( const Castle & castle, const int32_t cellId )
 {
     const int castleIcnId = ICN::getCastleIcnId( castle.GetRace() );
+    const hd2d::BattlePart part( ( Arena::CATAPULT_POS == cellId ) ? hd2d::BattleThing::OBJECT : hd2d::BattleThing::NOTHING, cellId );
 
     if ( Arena::CATAPULT_POS == cellId ) {
         const fheroes2::Sprite & sprite = Assets::getImage( ICN::CATAPULT, catapult_frame );
@@ -2772,6 +2867,7 @@ void Battle::Interface::RedrawCastle( const Castle & castle, const int32_t cellI
 
 void Battle::Interface::RedrawCastleMainTower( const Castle & castle )
 {
+    const hd2d::BattlePart part( hd2d::BattleThing::NOTHING );
     const fheroes2::Sprite & sprite = Assets::getImage( ICN::getCastleIcnId( castle.GetRace() ), ( Arena::GetTower( TowerType::TWR_CENTER )->isValid() ? 20 : 26 ) );
 
     fheroes2::Blit( sprite, _mainSurface, sprite.x(), sprite.y() );
@@ -2918,6 +3014,7 @@ void Battle::Interface::_redrawHighObjects( const int32_t cellId )
 
     const fheroes2::Sprite & objectSprite = Assets::getImage( objectIcnId, 0 );
     const fheroes2::Rect & pt = cell->GetPos();
+    const hd2d::BattlePart part( hd2d::BattleThing::OBJECT, cellId );
 
     if ( _applyUnderwaterEffect ) {
         fheroes2::ApplyPalette( objectSprite, 0, 0, _mainSurface, pt.x + pt.width / 2 + objectSprite.x(), pt.y + pt.height + objectSprite.y() + cellYOffset,
@@ -3179,6 +3276,8 @@ void Battle::Interface::HumanTurn( const Unit & unit, Actions & actions )
     LocalEvent & le = LocalEvent::Get();
 
     while ( !humanturn_exit && le.HandleEvents( Game::isDelayNeeded( _commonAnimationsDelays ) ) ) {
+        _moveMouseToBattlefield();
+
         // move cursor
         int32_t indexNew = -1;
         if ( le.isMouseCursorPosInArea( { _interfacePosition.x, _interfacePosition.y, _interfacePosition.width, _interfacePosition.height - status.height } ) ) {
@@ -3299,7 +3398,9 @@ void Battle::Interface::HumanBattleTurn( const Unit & unit, Actions & actions, s
 
     if ( doListlogProcessing ) {
         const fheroes2::Rect & lislogRect = listlog->GetArea();
-        battleFieldRect.height -= lislogRect.height;
+        if ( !hd2d::isBattleOn() ) {
+            battleFieldRect.height -= lislogRect.height;
+        }
 
         // Do battle log event processing only if mouse pointer is over it.
         doListlogProcessing = le.isMouseCursorPosInArea( lislogRect ) || le.isMouseLeftButtonPressedInArea( lislogRect );
@@ -3630,6 +3731,15 @@ void Battle::Interface::FadeArena( const bool clearMessageLog )
 
     Redraw();
 
+    if ( hd2d::isBattleOn() ) {
+        for ( int32_t i = 1; i <= 10; ++i ) {
+            hd2d::colorBattle( 0, 0, 0, i * 14 );
+            RedrawPartialFinish();
+            fheroes2::delayforMs( 30 );
+        }
+        return;
+    }
+
     const fheroes2::Rect srt = border.GetArea();
     fheroes2::Image top;
     top._disableTransformLayer();
@@ -3645,7 +3755,7 @@ void Battle::Interface::_openBattleSettingsDialog()
 {
     const Settings & conf = Settings::Get();
     const bool showGrid = conf.BattleShowGrid();
-    const bool isTurnOrderInsideWindow{ TurnOrder::isRenderingInsideBattlefieldWindow( border.GetRect() ) };
+    const bool isTurnOrderInsideWindow{ TurnOrder::isRenderingInsideBattlefieldWindow( _getTurnOrderDialogRoi() ) };
 
     DialogBattleSettings( isTurnOrderInsideWindow );
 
@@ -4077,6 +4187,7 @@ void Battle::Interface::RedrawMissileAnimation( const fheroes2::Point & startPos
 
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_MISSILE_DELAY ) ) {
             RedrawPartialStart();
+            const hd2d::BattlePart part( startPos, endPos );
             if ( isMage ) {
                 fheroes2::DrawLine( _mainSurface, { startPos.x, startPos.y - 2 }, { pnt->x, pnt->y - 2 }, 0x77 );
                 fheroes2::DrawLine( _mainSurface, { startPos.x, startPos.y - 1 }, { pnt->x, pnt->y - 1 }, 0xB5 );
@@ -5371,6 +5482,7 @@ void Battle::Interface::RedrawActionLuck( const Unit & unit )
                 }
 
                 const int32_t drawWidth = x > rainbowLength ? rainbowLength : static_cast<int32_t>( x );
+                const hd2d::BattlePart part( hd2d::BattleThing::ON_UNIT, unit );
 
                 // For different rainbow types use appropriate animation direction.
                 if ( isVerticalRainbow ) {
@@ -5420,6 +5532,7 @@ void Battle::Interface::RedrawActionLuck( const Unit & unit )
                 RedrawPartialStart();
 
                 if ( frameId < frameLimit ) {
+                    const hd2d::BattlePart part( hd2d::BattleThing::ON_UNIT, unit );
                     const fheroes2::Sprite & luckSprite = Assets::getImage( ICN::CLOUDLUK, frameId );
                     fheroes2::Blit( luckSprite, _mainSurface, offsetX + luckSprite.x(), offsetY + luckSprite.y() );
 
@@ -5574,6 +5687,7 @@ void Battle::Interface::RedrawActionCatapultPart1( const CastleDefenseStructure 
                 ++catapult_frame;
 
             RedrawPartialStart();
+            const hd2d::BattlePart part( pt1, pt2 );
             fheroes2::Blit( Assets::getImage( ICN::BOULDER, boulderFrameId ), _mainSurface, pnt->x, pnt->y );
             RedrawPartialFinish();
             ++pnt;
@@ -6016,6 +6130,7 @@ void Battle::Interface::_redrawLightningOnTargets( const std::vector<fheroes2::P
                 }
 
                 RedrawPartialStart();
+                const hd2d::BattlePart part( startingPos + roiOffset, endPos + roiOffset );
 
                 RedrawLightning( lightningBolt, fheroes2::GetColorId( 0xff, 0xff, 0 ), _mainSurface,
                                  { roi.x + roiOffset.x, roi.y + roiOffset.y, roi.width, roi.height } );
@@ -6270,6 +6385,7 @@ void Battle::Interface::_redrawRaySpell( const Unit & target, const int spellICN
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_DISRUPTING_DELAY ) ) {
             const uint32_t frame = static_cast<uint32_t>( i * spriteCount / path.size() ); // it's safe to do such as i <= path.size()
             const fheroes2::Sprite & sprite = Assets::getImage( spellICN, frame );
+            const hd2d::BattlePart part( startingPos, targetPos );
             fheroes2::Blit( sprite, _mainSurface, path[i].x - sprite.width() / 2, path[i].y - sprite.height() / 2 );
             RedrawPartialFinish();
             ++i;
@@ -6388,6 +6504,13 @@ void Battle::Interface::_redrawActionDeathWaveSpell( const int32_t strength )
 
     while ( le.HandleEvents( Game::isDelayNeeded( { Game::DelayType::BATTLE_DISRUPTING_DELAY } ) ) && position < area.width + waveLength ) {
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_DISRUPTING_DELAY ) ) {
+            if ( hd2d::isBattleOn() ) {
+                hd2d::waveBattle( position - waveLength / 2 );
+                RedrawPartialFinish();
+                position += waveStep;
+                continue;
+            }
+
             const int32_t wavePositionX = ( area.x + position < 0 ) ? 0 : ( area.x + position );
             const int32_t waveWidth = position > waveLength ? ( position > area.width ? ( waveLength - position + area.width ) : waveLength ) : position;
             const int32_t restorePositionX = ( wavePositionX < waveStep ) ? 0 : ( wavePositionX - waveStep );
@@ -6442,6 +6565,7 @@ void Battle::Interface::_redrawActionColdRingSpell( const int32_t dst, const Tar
 
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_SPELL_DELAY ) ) {
             RedrawPartialStart();
+            const hd2d::BattlePart part( hd2d::BattleThing::ON_CELL, dst );
 
             const fheroes2::Sprite & sprite1 = Assets::getImage( icn, frame );
             fheroes2::Blit( sprite1, _mainSurface, center.x + center.width / 2 + sprite1.x(), center.y + center.height / 2 + sprite1.y() );
@@ -6529,7 +6653,11 @@ void Battle::Interface::_redrawActionHolyShoutSpell( const uint8_t strength )
     while ( le.HandleEvents( Game::isCustomDelayNeeded( spellcastDelay ) ) && frame < maxFrame ) {
         if ( Game::validateCustomAnimationDelay( spellcastDelay ) ) {
             // Display the maximum spell effect for 1 more 'spellcastDelay' without rendering a frame.
-            if ( frame != halfMaxFrame ) {
+            if ( hd2d::isBattleOn() ) {
+                hd2d::colorBattle( 560, 540, 460, static_cast<int32_t>( std::min( frame + 1, maxFrame - frame - 1 ) ) * 13 );
+                RedrawPartialFinish();
+            }
+            else if ( frame != halfMaxFrame ) {
                 // If the spell effect is increasing we generate the frame for it in the vector to use it later in decreasing animation.
                 if ( frame < spellEffectLastFrame ) {
                     fheroes2::AlphaBlit( spellEffect[spellEffectLastFrame], spellEffect[frame], alpha );
@@ -6583,6 +6711,7 @@ void Battle::Interface::_redrawActionElementalStormSpell( const TargetsInfo & ta
 
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_SPELL_DELAY ) ) {
             RedrawPartialStart();
+            const hd2d::BattlePart part( hd2d::BattleThing::UPRIGHT );
 
             if ( icnCount > 0 ) {
                 for ( int x = 0; x * spriteSize < _surfaceInnerArea.width; ++x ) {
@@ -6658,6 +6787,7 @@ void Battle::Interface::_redrawActionArmageddonSpell()
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_SPELL_DELAY ) ) {
             fheroes2::ApplyPalette( spriteWhitening, 9 );
             fheroes2::Copy( spriteWhitening, 0, 0, _mainSurface, area.x, area.y, area.width, area.height );
+            hd2d::colorBattle( 640, 600, 540, static_cast<int32_t>( alpha ) * 2 );
             RedrawPartialFinish();
 
             alpha += 10;
@@ -6673,6 +6803,8 @@ void Battle::Interface::_redrawActionArmageddonSpell()
 
             fheroes2::Copy( spriteReddish, std::max<int32_t>( 0, -offsetX ), std::max<int32_t>( 0, -offsetY ), _mainSurface, std::max<int32_t>( 0, offsetX ),
                             std::max<int32_t>( 0, offsetY ), area.width - std::abs( offsetX ), area.height - std::abs( offsetY ) );
+            hd2d::colorBattle( 400, 45, 15, 130 );
+            hd2d::shakeBattle( offsetX, offsetY );
 
             RedrawPartialFinish();
         }
@@ -6731,6 +6863,7 @@ void Battle::Interface::redrawActionEarthquakeSpellPart1( const HeroBase & caste
 
             fheroes2::Copy( battlefieldImage, std::max<int32_t>( 0, -offsetX ), std::max<int32_t>( 0, -offsetY ), _mainSurface, std::max<int32_t>( 0, offsetX ),
                             std::max<int32_t>( 0, offsetY ), area.width - std::abs( offsetX ), area.height - std::abs( offsetY ) );
+            hd2d::shakeBattle( offsetX, offsetY );
 
             RedrawPartialFinish();
 
@@ -6903,6 +7036,7 @@ void Battle::Interface::RedrawTargetsWithFrameAnimation( const int32_t dst, cons
 
         if ( Game::validateAnimationDelay( Game::DelayType::BATTLE_SPELL_DELAY ) ) {
             RedrawPartialStart();
+            const hd2d::BattlePart part( hd2d::BattleThing::ON_CELL, dst );
 
             const fheroes2::Sprite & sprite = Assets::getImage( icn, frame );
             fheroes2::Blit( sprite, _mainSurface, center.x + center.width / 2 + sprite.x(), center.y + center.height / 2 + sprite.y() );
@@ -7539,7 +7673,8 @@ void Battle::PopupDamageInfo::_makeDamageImage()
 
     // If the damage info popup doesn't fit the battlefield draw surface, then try to place it on the left side of the cell
     const bool isLeftSidePopup = ( unitRect.x + unitRect.width + w ) > _battleUIRect.width;
-    const fheroes2::Rect borderRect( isLeftSidePopup ? ( x - w - unitRect.width - borderWidth ) : x, y, w, h );
+    fheroes2::Rect borderRect( isLeftSidePopup ? ( x - w - unitRect.width - borderWidth ) : x, y, w, h );
+    hd2d::placeBattleWindow( unitRect, borderRect );
 
     const fheroes2::Sprite & backgroundImage = Assets::getImage( ICN::CELLWIN, 1 );
 

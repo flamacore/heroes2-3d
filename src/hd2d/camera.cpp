@@ -16,7 +16,8 @@ Camera battle_camera(const World& w) // so that the field fills the view between
 	c.fov = std::clamp(cfg.battle_fov, 5.f, 70.f) / 57.29578f;
 	c.aspect = (float)w.rw / w.rh;
 	c.tx = w.cx + g_bcam.x, c.ty = w.cy + g_bcam.y, c.tz = 0;
-	c.dist = std::max(478 / (tanf(c.fov / 2) * c.aspect), 268 * sinf(c.pitch) / tanf(c.fov / 2) + 120) / (g_bcam.zoom * std::clamp(cfg.battle_zoom, .3f, 4.f));
+	if (w.battle) c.tx += w.battle->shake[0] * .6f, c.ty += w.battle->shake[1] * .6f;
+	c.dist = std::max(372 / (tanf(c.fov / 2) * c.aspect), 222 * sinf(c.pitch) / tanf(c.fov / 2) + 95) / (g_bcam.zoom * std::clamp(cfg.battle_zoom, .3f, 4.f));
 	c.yaw = g_bcam.yaw;
 	return c;
 }

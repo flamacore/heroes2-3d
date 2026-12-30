@@ -746,6 +746,8 @@ uniform vec4 u_tone;    // exposure, contrast, saturation, bloom
 uniform vec4 u_shaftp;  // rgb sun colour * strength
 uniform float u_raw;    // 1: debug view, no grading
 uniform float u_mid;    // contrast turns around this
+uniform vec4 u_light;   // a spell colours all of it; alpha: how much
+uniform vec4 u_wave;    // a wave of death: a line across the picture
 out vec4 o;
 vec3 shoulder(vec3 c)
 {
@@ -756,7 +758,14 @@ vec3 shoulder(vec3 c)
 }
 void main()
 {
-	vec3 c = texture(u_src, v_uv).rgb;
+	vec2 uv = v_uv, along = u_wave.zw - u_wave.xy;
+	float wave = 0.0;
+	if (dot(along, along) > 0.0) {
+		vec2 n = normalize(vec2(-along.y, along.x));
+		float q = dot(v_uv - u_wave.xy, n) / 0.022;
+		wave = exp(-q * q), uv += n * sin(q * 2.0) * wave * 0.012;
+	}
+	vec3 c = texture(u_src, uv).rgb;
 	if (u_raw > 0.5) { o = vec4(c, 1.0); return; }
 	c += texture(u_bloom, v_uv).rgb * u_tone.w;
 	vec4 sh = texture(u_shafts, v_uv);
@@ -766,6 +775,8 @@ void main()
 	float l = luma(c);
 	c = mix(vec3(l), c, u_tone.z);
 	c = clamp(mix(u_mid + (c - u_mid) * u_tone.y, u_mid * pow(max(c, vec3(1e-5)) / u_mid, vec3(u_tone.y)), step(c, vec3(u_mid))), 0.0, 1.0); // (the darks get darker, not black)
+	c = mix(c, c * vec3(0.62, 0.34, 0.85), wave * 0.8);
+	c = min(mix(c, u_light.rgb * (0.25 + luma(c)), u_light.a), 1.0);
 	o = vec4(c, 1.0);
 }
 )";

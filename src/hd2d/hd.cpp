@@ -184,7 +184,7 @@ void hd_init()
 	}
 	if (g_atlas_layers < ATLAS_LAYERS) logf("room for %d of %d layers of pictures", (int)g_atlas_layers, ATLAS_LAYERS);
 	t_shape = map_array(GL_RGB8, SHAPE, SHAPE, MAX_SHAPES, GL_LINEAR);
-	t_hexes = map_texture(GL_RGBA32F, 17, 11, GL_NEAREST);
+	t_hexes = map_texture(GL_RGBA32F, HEX_W, HEX_H, GL_NEAREST);
 	make_noise(), make_volume();
 	glCreateFramebuffers(1, &s_nodepth_fbo), glCreateFramebuffers(1, &s_comp.fbo);
 }
@@ -528,7 +528,7 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 	glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
 	if (const MapData& m = *f.map; !m.paint.empty()) {
 		glUseProgram(p_battle);
-		glUniform4f(L(p_battle, "u_arena"), (float)m.ox, (float)m.oy, (float)m.ground, (float)((m.siege > 0) + (m.deck ? 2 : 0) + (m.deck == 2 ? 4 : 0))), glUniform1i(L(p_battle, "u_special"), m.special), glUniform1f(L(p_battle, "u_top"), (float)m.top);
+		glUniform4f(L(p_battle, "u_arena"), (float)m.ox, (float)m.oy, (float)m.ground, (float)((m.siege > 0) + (m.deck ? 2 : 0) + (m.deck > 1 ? 4 : 0))), glUniform1i(L(p_battle, "u_special"), m.special), glUniform1f(L(p_battle, "u_top"), (float)m.top);
 		glBindTextureUnit(0, t_paint);
 	} else {
 	glUseProgram(p_compose);
@@ -995,12 +995,12 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	relief(p_ground, true);
 	glUniform4f(L(p_ground, "u_fight"), (float)b.map->ox, (float)b.map->oy, h.battle_hexes, !fight ? 0.f : b.map->special == 6 ? 2.f : 1.f);
 	if (fight) {
-		static float s[187][4];
-		for (int i = 0; i < 187; i++) for (int k = 0; k < 4; k++) {
+		static float s[HEX_W * HEX_H][4];
+		for (int i = 0; i < HEX_W * HEX_H; i++) for (int k = 0; k < 4; k++) {
 			const float to = k < 3 ? (float)(fight->hex[i] >> k & 1) : (float)fight->grid;
 			s[i][k] = s_prev_valid ? s[i][k] + (to - s[i][k]) * (1 - expf(-dt * (to > s[i][k] ? 16 : 9))) : to;
 		}
-		glTextureSubImage2D(t_hexes, 0, 0, 0, 17, 11, GL_RGBA, GL_FLOAT, s);
+		glTextureSubImage2D(t_hexes, 0, 0, 0, HEX_W, HEX_H, GL_RGBA, GL_FLOAT, s);
 		glBindTextureUnit(4, t_hexes);
 	}
 	glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (gcx + 1), gcy);
@@ -1341,6 +1341,14 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	glUniform4f(L(p_tone, "u_shaftp"), sk, sunc.y * sk, sunc.z * sk, 0);
 	glUniform1f(L(p_tone, "u_mid"), .5f * std::clamp(all * 1.3f, .08f, 1.f));
 	glUniform1f(L(p_tone, "u_raw"), h.debug ? 1.f : 0.f);
+	float wave[4] = {}, far_; // two points of the wave's line
+	if (b.battle && b.battle->wave >= 0) for (int i = 0; i < 2; i++) {
+		const float x = b.map->ox + b.battle->wave, y = b.map->oy + (i ? 60.f : 430.f);
+		if (!camera_project(s_cam, x, y, 0, wave[i * 2], wave[i * 2 + 1], far_)) wave[0] = wave[1] = wave[2] = wave[3] = 0;
+	}
+	glUniform4f(L(p_tone, "u_wave"), wave[0], 1 - wave[1], wave[2], 1 - wave[3]);
+	if (b.battle) glUniform4fv(L(p_tone, "u_light"), 1, b.battle->light);
+	else glUniform4f(L(p_tone, "u_light"), 0, 0, 0, 0);
 	fs_pass();
 	GLuint out = t_ldr.tex[0];
 

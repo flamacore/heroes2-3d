@@ -441,6 +441,10 @@ namespace
     void ApplyRawPalette( const fheroes2::Image & in, int32_t inX, int32_t inY, fheroes2::Image & out, int32_t outX, int32_t outY, int32_t width, int32_t height,
                           const uint8_t * palette )
     {
+        if ( &out == hd2d::recordedImage ) {
+            hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, false, 255, palette );
+        }
+
         if ( !Verify( in, inX, inY, out, outX, outY, width, height ) ) {
             return;
         }
@@ -983,6 +987,10 @@ namespace fheroes2
             return;
         }
 
+        if ( &out == hd2d::recordedImage ) {
+            hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, flip, alphaValue, nullptr );
+        }
+
         if ( !Verify( in, inX, inY, out, outX, outY, width, height ) ) {
             return;
         }
@@ -1236,6 +1244,10 @@ namespace fheroes2
         if ( in.singleLayer() && !flip ) {
             Copy( in, inX, inY, out, outX, outY, width, height );
             return;
+        }
+
+        if ( &out == hd2d::recordedImage ) {
+            hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, flip, 255, nullptr );
         }
 
         if ( !Verify( in, inX, inY, out, outX, outY, width, height ) ) {
@@ -2008,6 +2020,10 @@ namespace fheroes2
     {
         if ( image.empty() ) {
             return;
+        }
+
+        if ( &image == hd2d::recordedImage ) {
+            hd2d::recordLine( start, end, value, roi );
         }
 
         const int32_t width = image.width();

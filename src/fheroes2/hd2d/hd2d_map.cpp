@@ -951,6 +951,16 @@ namespace hd2d
         return true;
     }
 
+    void showMapAgain()
+    {
+        if ( shownWorld ) {
+            auto scene = std::make_shared<hd::World>( *shownWorld );
+            scene->no = hd::scene_no();
+            shownWorld = scene;
+            hd::scene_publish( std::move( scene ) );
+        }
+    }
+
     std::optional<int32_t> getTileAt( const fheroes2::Rect & roi, const fheroes2::Point & point )
     {
         if ( !shownWorld || !isActive() || !hd::cfg.on ) {

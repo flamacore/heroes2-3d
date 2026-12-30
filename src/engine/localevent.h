@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -216,6 +217,9 @@ public:
 
     // Return false when event handling should be stopped, true otherwise.
     bool HandleEvents( const bool sleepAfterEventProcessing = true, const bool allowExit = false );
+
+    // Changes where the mouse is and was, until the next events are handled. The renderer needs it when it shows something elsewhere than the game has it.
+    void mapMousePositions( const std::function<fheroes2::Point( const fheroes2::Point & )> & map );
 
     bool hasMouseMoved() const
     {
@@ -478,6 +482,8 @@ private:
         bool _triggered{ false };
     };
 
+    void _restoreMousePositions();
+
     std::unique_ptr<EventProcessing::EventEngine> _engine;
 
     uint32_t _actionStates{ NO_EVENT };
@@ -493,6 +499,10 @@ private:
     fheroes2::Point _mouseReleaseRightPos;
 
     fheroes2::Point _mouseCursorPos;
+
+    // Those that can be mapped and what they were before.
+    static const std::array<fheroes2::Point LocalEvent::*, 5> _mousePositions;
+    std::optional<std::array<fheroes2::Point, 5>> _realMousePositions;
 
     fheroes2::Point _mouseWheelMovementOffset;
 

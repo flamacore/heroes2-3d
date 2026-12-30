@@ -12,4 +12,5 @@ struct Host {
 extern Host g_host;
 bool test_event(const SDL_Event& e);        // test.cpp
 bool menu_event(const SDL_Event& e, int x, int y);
+bool battle_drag(const SDL_Event& e, int x, int y); // battle.cpp: the camera's
 }

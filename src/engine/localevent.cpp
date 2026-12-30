@@ -1245,11 +1245,39 @@ LocalEvent & LocalEvent::Get()
     return le;
 }
 
+const std::array<fheroes2::Point LocalEvent::*, 5> LocalEvent::_mousePositions{ &LocalEvent::_mouseCursorPos, &LocalEvent::_mousePressLeftPos,
+                                                                                &LocalEvent::_mouseReleaseLeftPos, &LocalEvent::_mousePressRightPos,
+                                                                                &LocalEvent::_mouseReleaseRightPos };
+
+void LocalEvent::mapMousePositions( const std::function<fheroes2::Point( const fheroes2::Point & )> & map )
+{
+    _restoreMousePositions();
+    _realMousePositions.emplace();
+
+    for ( size_t i = 0; i < _mousePositions.size(); ++i ) {
+        fheroes2::Point & position = this->*_mousePositions[i];
+        ( *_realMousePositions )[i] = position;
+        position = map( position );
+    }
+}
+
+void LocalEvent::_restoreMousePositions()
+{
+    if ( _realMousePositions ) {
+        for ( size_t i = 0; i < _mousePositions.size(); ++i ) {
+            this->*_mousePositions[i] = ( *_realMousePositions )[i];
+        }
+        _realMousePositions.reset();
+    }
+}
+
 bool LocalEvent::HandleEvents( const bool sleepAfterEventProcessing /* = true */, const bool allowExit /* = false */ )
 {
     // Event processing might be computationally heavy.
     // We want to make sure that we do not slow down by going into sleep mode when it is not needed.
     const fheroes2::Time eventProcessingTimer;
+
+    _restoreMousePositions();
 
     // Mouse area must be updated only once so we will use only the latest area for rendering.
     _mouseCursorRenderArea = {};

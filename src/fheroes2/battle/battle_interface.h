@@ -267,6 +267,7 @@ namespace Battle
         void clear()
         {
             _restorer.reset();
+            _rects.clear();
         }
 
         // Pass window area which might include frame decorations.
@@ -348,10 +349,7 @@ namespace Battle
         }
 
         // Battlefield interface ROI.
-        const fheroes2::Rect & GetInterfaceRoi() const
-        {
-            return _interfacePosition;
-        }
+        const fheroes2::Rect & GetInterfaceRoi() const;
 
         fheroes2::Point getRelativeMouseCursorPos() const;
 
@@ -408,6 +406,13 @@ namespace Battle
         void HumanCastSpellTurn( const Unit & /* unused */, Actions & actions, std::string & msg );
 
         void RedrawCover();
+        // Puts the battlefield, the buttons and the messages to their places on the screen.
+        void _setLayout();
+        void _openWindow();
+        fheroes2::Rect _getTurnOrderDialogRoi() const;
+        // When the battlefield is shown in 3D the mouse is moved to what is under it there.
+        void _moveMouseToBattlefield() const;
+
         void _redrawBattleGround();
         void _redrawCoverStatic();
 
