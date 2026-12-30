@@ -235,7 +235,7 @@ std::shared_ptr<MapData> make_arena(const Arena& a)
 	}
 	if (m.deck || m.ground == T_SWAMP || a.isBeach || !a.ponds.empty()) for (int j = 0; j < l.sh; j++) for (int i = 0; i < l.sw; i++) {
 		const float x = i * 4.f + 2 - m.ox, y = j * 4.f + 2 - m.oy, d = out(x, y), n = noise(i / 23.f + 3, j / 15.f) * .7f + noise(i / 7.f, j / 6.f) * .3f;
-		l.shore[(size_t)j * l.sw + i] = m.deck > 1 ? -100.f : m.deck ? std::min(aboard(x, y) * 1.2f, 60 - 150 * island(x, y)) : m.ground == T_SWAMP && d >= 20 ? (n - .60f) * 90 : -100.f;
+		l.shore[(size_t)j * l.sw + i] = m.deck > 1 ? -100.f : m.deck ? std::min(aboard(x, y) * 1.2f, 60 - 150 * island(x, y)) : m.ground == T_SWAMP ? (n - .60f - .5f * (1 - smooth(15, 90, d))) * 90 : -100.f; // (the pools end before the field, each with its own shore)
 		if (float& w = l.shore[(size_t)j * l.sw + i]; !m.deck) {
 			if (a.isBeach) w = std::max(w, std::min((-235 - y + (n - .5f) * 120) * .7f, 60.f));
 			for (const Pond& p : a.ponds) { const float q = hypotf((x - p.x) / p.w, (y - p.y) / p.h) + (n - .5f) * .16f; w = std::max(w, (1 - q) * std::min(p.w, p.h) * .8f); }
