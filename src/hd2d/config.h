@@ -44,8 +44,6 @@ struct Config {
 	int creature_interp = 0;
 	float battle_pitch = 47, battle_fov = 66, battle_zoom = 0.82f, battle_tall = 1, battle_grass = 0.99f, battle_hexes = 2;
 	int town = 1;             // towns in 3D
-	float town_ui = 1;        // the town's windows and panel: 1 as the game has them, more: larger
-	float town_size = 1;      // the town's picture on the screen: 1 all of it, less: smaller, in a black frame
 	int map_filter = 0, battle_filter = 0, town_filter = 0; // how the art is enlarged: 0 Default (FSR 1), 1 Hermite, 2 ScaleFX, 3 Linear Sharper, 4 Cubic, 5 Lanczos, 6 super-xBR
 	float town_sway = 1, town_follow = 1, town_dusk = .7f, town_sun = 0, town_life = 1, town_smoke = 1; // the camera's own movement, and with the mouse; evening on the last days; degrees; birds, snow, dust ..
 	int week = 1;             // the sun moves with the day of the week

@@ -34,5 +34,6 @@
       <DisableSpecificWarnings>4244;4267;4305;4996;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <ClCompile Include="src\fheroes2\hd2d\*.cpp" />
+    <ResourceCompile Include="src\hd2d\towns.rc" />
   </ItemGroup>
 </Project>

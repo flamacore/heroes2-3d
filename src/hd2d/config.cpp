@@ -54,8 +54,6 @@ const Opt OPTS[] = {
 	F(field_own, "Stones, ripples, cracks", "What the artists had no pixels for, by the kind of ground. 0: only what they painted", 0, 4),
 	H("Towns"),
 	I(town, "Towns in 3D", "Off: the game's own picture.", 0, 1, nullptr),
-	F(town_size, "Town size", "Less than 1: the whole town screen smaller, in the middle", .4f, 1),
-	F(town_ui, "Window and panel size", "The building windows and the army panel in a town", 1, 2.5f),
 	I(town_filter, "Art filter", "How the painting and its buildings are enlarged", 0, 6, "Default\0" "Hermite\0ScaleFX\0Linear Sharper\0Cubic\0Lanczos\0super-xBR\0"),
 	F(town_sway, "Slow camera movement", "0: the camera stands still", 0, 2),
 	F(town_follow, "Camera follows the mouse", "0: it doesn't", 0, 2),

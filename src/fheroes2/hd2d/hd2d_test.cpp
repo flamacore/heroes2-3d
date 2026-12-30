@@ -20,6 +20,7 @@
 #include "battle_troop.h"
 #include "castle.h"
 #include "color.h"
+#include "direction.h"
 #include "game.h"
 #include "game_interface.h"
 #include "ground.h"
@@ -253,6 +254,50 @@ namespace
 
 namespace hd2d
 {
+    // HD2D_TOWN="race 0..5 [none|castle|all] [sea|boat]" opens a town of the map's first castle of this race.
+    void openTestTown( const std::string & what )
+    {
+        static constexpr std::array<int, 6> races{ Race::KNGT, Race::BARB, Race::SORC, Race::WRLK, Race::WZRD, Race::NECR };
+        std::istringstream input( what );
+        size_t race = 0;
+        std::string size;
+        std::string sea;
+        input >> race >> size >> sea;
+
+        const PlayerColor color = Settings::Get().CurrentColor();
+        for ( int32_t i = 0; i < world.w() * world.h(); ++i ) {
+            Castle * castle = world.getCastleEntrance( Maps::GetPoint( i ) );
+            if ( castle == nullptr || castle->GetRace() != races[race] ) {
+                continue;
+            }
+            if ( castle->GetColor() != color ) {
+                castle->ChangeColor( color );
+                world.GetKingdom( color ).AddCastle( castle );
+            }
+            if ( !sea.empty() ) {
+                Maps::Tile & tile = world.getTile( i + 2 * world.w() );
+                tile.setTerrain( 0, 0 );
+                if ( sea == "boat" ) {
+                    tile.setBoat( Direction::RIGHT, color );
+                }
+            }
+            world.GetKingdom( color ).AddFundsResource( { 900, 900, 900, 900, 900, 900, 900000 } );
+            for ( int pass = 0; pass < 8 && size != "none"; ++pass ) {
+                for ( int bit = 0; bit < 32; ++bit ) {
+                    const uint32_t building = 1U << bit;
+                    if ( building != BUILD_TENT && ( size != "castle" || building == BUILD_CASTLE ) ) {
+                        castle->SetModes( Castle::ALLOW_TO_BUILD_TODAY );
+                        castle->BuyBuilding( building );
+                    }
+                }
+            }
+            hd::logf( "test: town of race %d", static_cast<int>( race ) );
+            castle->OpenDialog( false, false, false, true );
+            return;
+        }
+        hd::logf( "test: no castle of race %d", static_cast<int>( race ) );
+    }
+
     // HD2D_MAP=file starts this map at once, against the computer.
     bool startTestMap()
     {
@@ -276,6 +321,10 @@ namespace hd2d
         if ( const char * what = std::getenv( "HD2D_BATTLE" ); isLoaded && what != nullptr ) {
             conf.SetCurrentColor( Color::GetFirst( Players::HumanColors() ) );
             startTestBattle( what );
+        }
+        if ( const char * what = std::getenv( "HD2D_TOWN" ); isLoaded && what != nullptr ) {
+            conf.SetCurrentColor( Color::GetFirst( Players::HumanColors() ) );
+            openTestTown( what );
         }
         return isLoaded;
     }

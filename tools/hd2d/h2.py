@@ -47,7 +47,7 @@ def start(env={}):
     open(OWN+r'\pid','w').write(str(p.pid))
     t=time.time() # until something other than the start-up is in sight, or it has ended
     while k.WaitForSingleObject(p.p,0) and time.time()-t<30:
-        if os.path.exists(r'\\.\pipe\h2hd_'+NAME) and (Pipe(.3)('state').split()[0]!='flat' or 'HD2D_MAP' not in env): return p.pid
+        if os.path.exists(r'\\.\pipe\h2hd_'+NAME) and (Pipe(.3)('state').split()[0]!='flat' or 'HD2D_MAP' not in env or 'test: town' in log()): return p.pid
         time.sleep(.2)
     raise SystemExit('it ended or shows no map:\n'+log()[-1500:])
 class Pipe:

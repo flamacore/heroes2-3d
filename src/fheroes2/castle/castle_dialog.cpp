@@ -44,6 +44,7 @@
 #include "game_delays.h"
 #include "game_hotkeys.h"
 #include "game_interface.h"
+#include "hd2d_town.h"
 #include "heroes.h"
 #include "heroes_base.h"
 #include "icn.h"
@@ -226,12 +227,20 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
 
     fheroes2::Display & display = fheroes2::Display::instance();
 
+    const hd2d::TownDialog town;
+
     fheroes2::Rect dialogRoi;
     fheroes2::Rect dialogWithShadowRoi;
     std::unique_ptr<fheroes2::StandardWindow> background;
     std::unique_ptr<fheroes2::ImageRestorer> restorer;
 
-    if ( renderBackgroundDialog ) {
+    if ( town.isOn() ) {
+        dialogRoi = { ( display.width() - fheroes2::Display::DEFAULT_WIDTH ) / 2, display.height() - fheroes2::Display::DEFAULT_HEIGHT, fheroes2::Display::DEFAULT_WIDTH,
+                      fheroes2::Display::DEFAULT_HEIGHT };
+        dialogWithShadowRoi = { 0, 0, display.width(), display.height() };
+        restorer = std::make_unique<fheroes2::ImageRestorer>( display, 0, 0, display.width(), display.height() );
+    }
+    else if ( renderBackgroundDialog ) {
         background = std::make_unique<fheroes2::StandardWindow>( fheroes2::Display::DEFAULT_WIDTH, fheroes2::Display::DEFAULT_HEIGHT, false );
         dialogRoi = background->activeArea();
         dialogWithShadowRoi = background->totalArea();
@@ -245,9 +254,10 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
     }
 
     // Fade-out game screen only for 640x480 resolution and if 'renderBackgroundDialog' is false (we are replacing image in already opened dialog).
-    const bool isDefaultScreenSize = display.isDefaultSize();
+    const bool isDefaultScreenSize = display.isDefaultSize() || town.isOn();
+    const fheroes2::Rect fadeRoi = town.isOn() ? dialogWithShadowRoi : dialogRoi;
     if ( fade && ( isDefaultScreenSize || !renderBackgroundDialog ) ) {
-        fheroes2::fadeOutDisplay( dialogRoi, !isDefaultScreenSize );
+        fheroes2::fadeOutDisplay( fadeRoi, !isDefaultScreenSize );
     }
 
     AudioManager::PlayMusicAsync( MUS::FromRace( _race ), Music::PlaybackMode::RESUME_AND_PLAY_INFINITE );
@@ -308,6 +318,11 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
 
         return CastleDialogReturnValue::DoNothing;
     };
+
+    if ( town.isOn() && ( openConstructionWindow || openMageGuildWindow ) ) {
+        // The town is around these windows.
+        CastleDialog::redrawAllBuildings( *this, dialogRoi.getPosition(), CastleDialog::BuildingsRenderQueue( *this, dialogRoi.getPosition() ), fadeBuilding, 0 );
+    }
 
     if ( openConstructionWindow && isBuild( BUILD_CASTLE ) ) {
         const CastleDialogReturnValue constructionResult = constructionDialogHandler();
@@ -413,6 +428,7 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
         // Update status bar. It doesn't depend on animation status.
         // Animation queue starts from the lowest by Z-value buildings which means that they draw first and most likely overlap by the top buildings in the queue.
         // In this case we must revert the queue and finding the first suitable building.
+        uint32_t pointedBuilding = BUILD_NOTHING;
         for ( auto it = cacheBuildings.crbegin(); it != cacheBuildings.crend(); ++it ) {
             if ( !isBuild( it->id ) ) {
                 continue;
@@ -431,8 +447,10 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
             }
 
             statusMessage = buildingStatusMessage( _race, it->id );
+            pointedBuilding = it->id;
             break;
         }
+        town.setPointedBuilding( pointedBuilding );
 
         if ( le.isMouseCursorPosInArea( buttonExit.area() ) ) {
             statusMessage = isCastle() ? _( "Exit Castle" ) : _( "Exit Town" );
@@ -477,7 +495,7 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
         }
 
         // Use half fade if game resolution is not 640x480.
-        fheroes2::fadeInDisplay( dialogRoi, !isDefaultScreenSize );
+        fheroes2::fadeInDisplay( fadeRoi, !isDefaultScreenSize );
     }
     else {
         display.render( dialogWithShadowRoi );
@@ -491,6 +509,8 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
     Game::passAnimationDelay( Game::DelayType::CASTLE_AROUND_DELAY );
 
     while ( le.HandleEvents() && result == CastleDialogReturnValue::DoNothing ) {
+        town.mapMouse();
+
         bool needRedraw = false;
         bool needFadeIn = false;
 
@@ -513,7 +533,10 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
                 Interface::AdventureMap::Get().getGameArea().setFastScrollStatus( false );
 
                 // Fade-out castle dialog.
-                fheroes2::fadeOutDisplay( dialogRoi, !isDefaultScreenSize );
+                fheroes2::fadeOutDisplay( fadeRoi, !isDefaultScreenSize );
+                if ( town.isOn() && renderBackgroundDialog ) {
+                    Game::setDisplayFadeIn();
+                }
                 break;
             }
             if ( buttonPrevCastle.isEnabled()
@@ -809,7 +832,7 @@ Castle::CastleDialogReturnValue Castle::OpenDialog( const bool openConstructionW
             }
 
             if ( needFadeIn ) {
-                fheroes2::fadeInDisplay( dialogRoi, !isDefaultScreenSize );
+                fheroes2::fadeInDisplay( fadeRoi, !isDefaultScreenSize );
             }
             else {
                 display.render( dialogRoi );

@@ -348,7 +348,7 @@ static void build_rt_town(const World& f, H3rtTrace& t)
 			for (int y = 0; y <= ny; y++) for (int x = 0; x <= nx; x++) { // (rows from below)
 				const float X = (float)p.w * x / nx, Y = p.h - (float)p.h * y / ny;
 				const uint16_t* z = &(*p.deep)[((size_t)std::clamp((int)Y, 0, p.h - 1) * p.w + std::clamp((int)X, 0, p.w - 1)) * 4];
-				k[(size_t)y * (nx + 1) + x] = at_(p.x + X, p.y + Y, town_depth(z[0]) + back * z[2] / 65535.f * 128 / 858);
+				k[(size_t)y * (nx + 1) + x] = at_(p.x + X, p.y + Y, town_depth(z[0]) + back * z[2] / 65535.f * 128 / TOWN_F);
 			}
 			for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) {
 				const V3* a = &k[(size_t)y * (nx + 1) + x];
@@ -669,10 +669,10 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const bool under = b.z == 1 || (fight && b.map->ground == T_CAVE);
 	const float day = h.week ? std::clamp((float)b.day, 1.f, 7.f) : 4.f;
 	s_day = s_day < 0 ? day : s_day + (day - s_day) * (1 - expf(-dt * 1.2f));
-	const bool manual = town && !under && town->type != 11 && h.town_light != 0;
+	const bool manual = town && !under && h.town_light != 0;
 	const float d4 = manual ? (h.town_light == 2 ? 1.f : 0.f) : (s_day - 4) / 3; // -1 .. 1
-	static const struct { float az, el, power; } SUN[12] = { { 226, 44, 1 }, { 214, 54, 1 }, { 214, 40, 1 }, { 338, 17, .75f }, { 222, 52, .8f }, { 200, 62, .40f }, { 218, 42, 1 }, { 214, 58, 1 }, { 222, 44, 1 }, { 352, 16, 1 }, { 138, 46, 1 }, { 24, 40, .8f } }; // where each town's painter had it
-	const float dusk = town && !under && town->type != 11 ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
+	static const struct { float az, el, power; } SUN[6] = { { 226, 44, 1 }, { 222, 40, 1 }, { 222, 48, 1 }, { 226, 50, .8f }, { 226, 38, .95f }, { 226, 46, .5f } }; // where each town's painter had it
+	const float dusk = town && !under ? (h.town_light == 2 ? 1.f : h.town_light == 1 ? 0.f : h.town_dusk * (h.week ? std::clamp((s_day - 5) / 2, 0.f, 1.f) : 0.f)) : 0.f;
 	const auto& own = SUN[town ? town->type : 0];
 	auto deep = [&](float v) { return under ? powf(v, h.underground) : 1.f; }; // what the depth leaves of a light
 	const float az = (town ? own.az + h.town_sun + d4 * 14 : h.sun_azimuth + d4 * 26) / 57.29578f, el = (under ? 76.f : town ? std::clamp(own.el - 9 * d4 * d4, 8.f, 80.f) : std::clamp(h.sun_elevation + 6 - 16 * d4 * d4, 5.f, 89.f)) / 57.29578f;
@@ -777,8 +777,8 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		for (auto& pair : emitters) pair.second.seen = false;
 		const float blend = 1.f - expf(-dt * 7.f);
 		const TownView v = town_view(b.rw, b.rh);
-		auto shine = [&](const TownGlow& g, float x, float y, float d, bool burns, int id) {
-			if (g.lamp ? night < .05f : !burns) return;
+		auto shine = [&](const TownGlow& g, float x, float y, float d, int id) {
+			if (g.lamp && night < .05f) return;
 			if (!g.lamp) id = (id + 1) * 4096 + int(g.y / 36) * 64 + int(g.x / 36);
 			float o[3];
 			const V3 c = g.lamp ? V3{ 1.f, .66f, .30f } * (.36f * night) : V3{ (g.col & 255) / 255.f, (g.col >> 8 & 255) / 255.f, (g.col >> 16 & 255) / 255.f } * ((.5f + .7f * night) * (.90f + .04f * sinf(time * 6 + id % 997) + .02f * sinf(time * 11 + id % 503)));
@@ -801,8 +801,8 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			prev.last = now;
 			emitter.seen = true;
 		};
-		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.burns, p.id);
-		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), false, 0);
+		for (const TownPart& p : town->parts) for (const TownGlow& g : p.pic->glow) shine(g, p.x + g.x, p.y + g.y, town_depth((*p.deep)[((size_t)g.y * p.w + (int)g.x) * 4]), p.id);
+		for (const TownGlow& g : town->land->glow) shine(g, g.x, g.y, town_depth(*town->land, (int)g.x + TOWN_X0, (int)g.y + TOWN_Y0), 0);
 		for (auto& pair : emitters) {
 			auto& prev = pair.second.glow;
 			if (!pair.second.seen) prev.color = prev.color * (1.f - blend);
@@ -1217,7 +1217,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	glBindSampler(5, s_shadow_sampler);
 	glUniformMatrix4fv(L(p_light, "u_lmat"), 1, GL_FALSE, s_lview), glUniform4fv(L(p_light, "u_rays"), 1, rays);
 	glUniform4f(L(p_light, "u_sun"), sun.x, sun.y, sun.z, power), glUniform3f(L(p_light, "u_sunc"), sunc.x, sunc.y, sunc.z), glUniform3f(L(p_light, "u_ambient"), ambient.x, ambient.y, ambient.z);
-	glUniform4f(L(p_light, "u_shadowp"), s_shadow_ok ? h.shadow_strength * (!town ? 1.f : dark_town(town->type) ? .36f : .72f) : 0.f, 1.5f * h.shadow_softness, town ? 2100.f : s_shadow_far * .85f, town ? 3300.f : s_shadow_far); // (a town's hills in the distance have their painted ones)
+	glUniform4f(L(p_light, "u_shadowp"), s_shadow_ok ? h.shadow_strength * (!town ? 1.f : dark_town(town->type) ? .36f : .72f) : 0.f, 1.5f * h.shadow_softness, town ? 1680.f : s_shadow_far * .85f, town ? 2640.f : s_shadow_far); // (a town's hills in the distance have their painted ones)
 	glUniform1f(L(p_light, "u_smap"), s_shadow_ok);
 	tex(p_light, 6, "u_rtsun", traced[0]), tex(p_light, 7, "u_rtgi", traced[1]), tex(p_light, 8, "u_rtrefl", traced[2]), tex(p_light, 9, "u_fog", t_fogs.tex[0]), tex(p_light, 10, "u_noise", t_noise);
 	glUniform1f(L(p_light, "u_dusk"), dusk);
@@ -1228,7 +1228,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	const V3 sk0 = { q0[0], q0[1], q0[2] }, sk1 = { q1[0], q1[1], q1[2] };
 	glUniform4f(L(p_light, "u_sky0"), sk0.x, sk0.y, sk0.z, town ? 2.f : fight ? 1.f : 0.f), glUniform4f(L(p_light, "u_sky1"), sk1.x, sk1.y, sk1.z, under ? 1.f : 0.f);
 	glUniform4f(L(p_light, "u_sunw"), sunw.x, sunw.y, sunw.z, power);
-	glUniform4f(L(p_light, "u_haze"), town ? .16f * h.haze : fight ? .9f : under ? 0.f : h.haze, s_cam.dist * (town ? 1.3f : fight ? 1.25f : 1.05f), 1.f / (town ? 6000.f : fight ? 1500.f : 2200.f), !fight ? (town || under ? 0.f : h.map_mist) : b.map->special == 4 ? 1.f : b.map->special == 9 ? .8f : b.map->special == 2 ? .4f : b.map->ground == T_SWAMP ? .45f : 0.f);
+	glUniform4f(L(p_light, "u_haze"), town ? .16f * h.haze : fight ? .9f : under ? 0.f : h.haze, s_cam.dist * (town ? 1.3f : fight ? 1.25f : 1.05f), 1.f / (town ? 4800.f : fight ? 1500.f : 2200.f), !fight ? (town || under ? 0.f : h.map_mist) : b.map->special == 4 ? 1.f : b.map->special == 9 ? .8f : b.map->special == 2 ? .4f : b.map->ground == T_SWAMP ? .45f : 0.f);
 	glUniform4f(L(p_light, "u_water"), 1, under ? .3f : 1.f, 1, wet.empty() && !town ? 0.f : h.mirror), tex(p_light, 13, "u_mirror", t_mirror.tex[0]), tex(p_light, 14, "u_more", t_scene.tex[6]);
 	const V3 up = dir_view({ 0, 0, 1 });
 	glUniform3f(L(p_light, "u_up"), up.x, up.y, up.z);
@@ -1265,7 +1265,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		set_common(p_focus, sw, sh, 1, 1);
 		tex(p_focus, 0, "u_depth", depth), tex(p_focus, 1, "u_emit", t_scene.tex[3]), tex(p_focus, 2, "u_prev", t_focus[s_focus].tex[0]);
 		glUniform2f(L(p_focus, "u_ease"), 1 - expf(-dt / .3f), s_focus_valid);
-		if (town) { const float z[4] = { 1115 }; glClearBufferfv(GL_COLOR, 0, z); } else fs_pass();
+		if (town) { const float z[4] = { TOWN_F * 1.3f }; glClearBufferfv(GL_COLOR, 0, z); } else fs_pass();
 		s_focus = fc, s_focus_valid = true;
 		target(t_dofh, aw, ah, { GL_RGBA16F });
 		bind_target(t_dofh);

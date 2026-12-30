@@ -95,7 +95,7 @@ static std::string command(const char* line)
 	if (o == "clock") return std::to_string(test_skip(atof(a)));
 	if (o == "menu") { menu_open(!g_menu); return "ok"; }
 	if (o == "stats") return hd_stats();
-	if (o == "check") return land_check() && camera_check() ? "ok" : "FAILED";
+	if (o == "check") return land_check() && camera_check() && town_check() ? "ok" : "FAILED";
 	if (o == "win") {
 		RECT r, k;
 		GetWindowRect(g_hwnd, &r), GetClientRect(g_hwnd, &k);

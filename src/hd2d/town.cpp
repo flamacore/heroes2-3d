@@ -1,7 +1,7 @@
 // Towns in 3D. The game draws a town as one painting with its buildings' pictures over it, all flat. Here each of them gets a
-// depth: the painting from a map made by hand (tools/towns.py -> towns.bin), a building from where its foot stands in it. Seen
+// depth: the painting from a map made by hand (tools/hd2d/towns.py -> towns.bin), a building from where its foot stands in it. Seen
 // from the painter's own place that looks exactly as painted; the camera moves a little around it, light, shadows, water and
-// smoke are real. The game keeps running its town as always: all we need is in its memory. h3hota.exe as in record.cpp.
+// smoke are real. What is in it comes from the game's side: src/fheroes2/hd2d/hd2d_town.cpp.
 #include "gfx.h"
 #include "rt.h"
 #define STB_IMAGE_IMPLEMENTATION
@@ -17,24 +17,10 @@
 #include <unordered_map>
 namespace hd {
 
-bool g_town_panel;
-TownWin g_town_win[8];
-int g_town_nwin;
-float town_win_scale(int W, int H) // about the screen's middle, so that they stay where they are to each other
-{
-	float u = std::clamp(cfg.town_ui, 1.f, 2.5f);
-	for (int i = 0; i < g_town_nwin; i++) {
-		const TownWin r = g_town_win[i];
-		const int ex = std::max(W / 2 - r.x, r.x + r.w - W / 2), ey = std::max(H / 2 - r.y, r.y + r.h - H / 2);
-		if (ex > 0) u = std::min(u, W / 2.f / ex);
-		if (ey > 0) u = std::min(u, H / 2.f / ey);
-	}
-	return std::max(u, 1.f);
-}
-constexpr int TOWNS = 12; // castle .. conflux, and HotA's cove, factory, bulwark
-constexpr int PANEL = 226, PANEL_W = 800; // the interface under the painting
-constexpr float FAR_ROW = -200; // the painting's rows: where the ground would end in the distance
-constexpr float F = 858;        // its focal length: about 50 degrees across
+constexpr int TOWNS = 6; // knight, barbarian, sorceress, warlock, wizard, necromancer
+constexpr int PANEL = 224, PANEL_W = 640; // the interface under the painting
+constexpr float FAR_ROW = -137, MID = TOWN_W / 2; // the painting's rows: where the ground would end in the distance
+constexpr float F = TOWN_F;
 // ---------------------------------------------------------------- the painter's camera
 TownView town_view(int rw, int rh)
 {
@@ -48,8 +34,8 @@ TownView town_view(int rw, int rh)
 static float ground_at(float y) { return (TOWN_H - FAR_ROW) / (std::max(y, -100.f) - FAR_ROW); } // how far away: 1 at the painting's lower edge
 void town_spot(const TownView& v, float x, float y, float d, float o[3]) // a point of the painting, that deep: its place (= TOWN_LIB)
 {
-	const float X = (x - 400) * d, Y = (v.row - y) * d, Z = F * d;
-	o[0] = 400 + X, o[1] = -Y * v.sin - Z * v.cos, o[2] = v.eye + Y * v.cos - Z * v.sin;
+	const float X = (x - MID) * d, Y = (v.row - y) * d, Z = F * d;
+	o[0] = MID + X, o[1] = -Y * v.sin - Z * v.cos, o[2] = v.eye + Y * v.cos - Z * v.sin;
 }
 static double s_open; // (the renderer's clock)
 Camera town_camera(const World& w, double now) // around a point in the town's middle; at rest exactly where the painter was
@@ -63,7 +49,7 @@ Camera town_camera(const World& w, double now) // around a point in the town's m
 	Camera c;
 	const float D = F * 1.3f;
 	c.fov = 2 * atanf(w.rh / 2.f / (F * v.s)), c.aspect = (float)w.rw / w.rh;
-	c.tx = 400, c.ty = -v.cos * D, c.tz = v.eye - v.sin * D, c.dist = D * (1 - .10f * in);
+	c.tx = MID, c.ty = -v.cos * D, c.tz = v.eye - v.sin * D, c.dist = D * (1 - .10f * in);
 	c.yaw = cfg.town_sway * (.021f * sinf(t * .105f) + .008f * sinf(t * .239f + 1.7f)) + cfg.town_follow * mx * -.052f - in * .05f;
 	c.pitch = asinf(v.sin) + cfg.town_sway * (.006f + .006f * sinf(t * .083f)) + cfg.town_follow * (.5f - my) * .012f;
 	return c;
@@ -97,7 +83,7 @@ static void light_up(const TownLand& land, int id, int w, int h, std::vector<uin
 		g.x = (g.x * g.n + (l.x + l.len * .5f) * l.len) / (g.n + l.len), g.y = (g.y * g.n + (l.y + .5f) * l.len) / (g.n + l.len), g.n += l.len;
 	}
 }
-static std::vector<uint8_t> data_of(int type) // towns.bin: where each town's part begins (13 numbers), then the parts, each a zlib stream (Wine has no CreateDecompressor)
+static std::vector<uint8_t> data_of(int type) // towns.bin: where each town's part begins, then the parts, each a zlib stream
 {
 	std::vector<uint8_t> o;
 	HMODULE me;
@@ -129,30 +115,33 @@ static void smooth_out(const std::vector<uint32_t>& art, std::vector<uint32_t>& 
 	}
 }
 // The maps go on around the painting: mirrored at its sides, with ground made of a clean piece of its own below.
-static std::shared_ptr<TownLand> make_town(int type, const uint32_t* px, int pitch)
+std::shared_ptr<const TownLand> make_town(int type, const uint32_t* base, const uint32_t* art_, const uint8_t* over)
 {
 	const std::vector<uint8_t> d = data_of(type);
 	if (d.empty()) { logf("town %d: no depth for it", type); return nullptr; }
 	auto L = std::make_shared<TownLand>();
 	constexpr int N = TOWN_W * TOWN_H, M = TOWN_MW * TOWN_MH;
 	const uint16_t* patch = (const uint16_t*)d.data();
-	const uint8_t *lo = d.data() + 10, *hi = lo + N, *sky = hi + N, *water = sky + N, *fx = water + N, *fy = fx + N;
-	std::vector<uint32_t> art(N), clean;
+	const uint8_t *lo = d.data() + 10, *hi = lo + N, *fx = hi + 3 * N, *fy = fx + N;
+	std::vector<uint8_t> sky(hi + N, hi + 2 * N), water(hi + 2 * N, hi + 3 * N);
+	const std::vector<uint32_t> art(art_, art_ + N), alone(base, base + N);
+	std::vector<uint32_t> clean, ground;
 	std::vector<uint16_t> deep(N);
-	for (int y = 0; y < TOWN_H; y++) for (int x = 0; x < TOWN_W; x++) {
-		const size_t i = (size_t)y * TOWN_W + x;
-		const uint32_t c = ((const uint32_t*)((const char*)px + y * pitch))[x];
-		art[i] = (c >> 16 & 255) | (c & 0xff00) | (c & 255) << 16 | 0xff000000u;
-		deep[i] = (uint16_t)((lo[i] | hi[i] << 8) + (y ? deep[i - TOWN_W] : 0));
+	for (int i = 0; i < N; i++) deep[i] = (uint16_t)((lo[i] | hi[i] << 8) + (i >= TOWN_W ? deep[i - TOWN_W] : 0));
+	for (int y = 0; y < TOWN_H; y++) { // what the game laid on the ground: as deep as that is in this row, whatever tree stood there
+		std::vector<uint16_t> row(&deep[(size_t)y * TOWN_W], &deep[(size_t)y * TOWN_W] + TOWN_W);
+		std::nth_element(row.begin(), row.begin() + TOWN_W / 2, row.end());
+		for (int i = y * TOWN_W; i < (y + 1) * TOWN_W; i++) if (over[i] & TOWN_LIES) deep[i] = row[TOWN_W / 2], sky[i] = 0, water[i] = over[i] & TOWN_WET ? 255 : 0;
 	}
-	smooth_out(art, clean, TOWN_W, TOWN_H);
+	for (int k = 0; k < 2; k++) { const auto was = water; for (int y = 1; y < TOWN_H - 1; y++) for (int x = 1; x < TOWN_W - 1; x++) if (const int i = y * TOWN_W + x; over[i]) water[i] = (uint8_t)((was[i] * 4 + (was[i - 1] + was[i + 1] + was[i - TOWN_W] + was[i + TOWN_W]) * 2 + was[i - TOWN_W - 1] + was[i - TOWN_W + 1] + was[i + TOWN_W - 1] + was[i + TOWN_W + 1]) / 16); }
+	smooth_out(art, clean, TOWN_W, TOWN_H), smooth_out(alone, ground, TOWN_W, TOWN_H);
 	std::vector<uint8_t> lamp(N);
 	L->lamps.resize((d.size() - 10 - N * 6) / sizeof(TownLamp)), memcpy(L->lamps.data(), d.data() + 10 + N * 6, L->lamps.size() * sizeof(TownLamp));
 	light_up(*L, 255, TOWN_W, TOWN_H, lamp, &L->glow);
 	// the clean ground: three pieces around each point, by their place in a grid of triangles (after Heitz and Neyret)
 	const float px0 = patch[0], py0 = patch[1], pw = patch[2] - px0, ph = patch[3] - py0, R = std::min(pw, ph) * .62f;
 	C3 mean = {};
-	for (int y = 0; y < (int)ph; y++) for (int x = 0; x < (int)pw; x++) { const C3 q = rgb(clean[(size_t)(py0 + y) * TOWN_W + (int)px0 + x]); for (int j = 0; j < 3; j++) mean.c[j] += q.c[j] / ((int)pw * (int)ph); }
+	for (int y = 0; y < (int)ph; y++) for (int x = 0; x < (int)pw; x++) { const C3 q = rgb(ground[(size_t)(py0 + y) * TOWN_W + (int)px0 + x]); for (int j = 0; j < 3; j++) mean.c[j] += q.c[j] / ((int)pw * (int)ph); }
 	auto pieces = [&](float x, float y) {
 		const float qx = x / R, qy = y / R, sx = qx - .57735f * qy, sy = 1.1547f * qy;
 		const int i = (int)floorf(sx), j = (int)floorf(sy);
@@ -166,7 +155,7 @@ static std::shared_ptr<TownLand> make_town(int type, const uint32_t* px, int pit
 			if (hash(v[k][0], v[k][1] + 9000) > .5f) dx = -dx;
 			auto fold = [](float a, float n) { a = fabsf(fmodf(fabsf(a), 2 * n) - n); return n - a; }; // stays inside
 			const float u = px0 + fold(pw * (.3f + .4f * hash(v[k][0], v[k][1])) + dx, pw - 1), w_ = py0 + fold(ph * (.3f + .4f * hash(v[k][0] + 57, v[k][1])) + dy, ph - 1);
-			const C3 q = rgb(clean[(size_t)std::clamp((int)w_, 0, TOWN_H - 1) * TOWN_W + std::clamp((int)u, 0, TOWN_W - 1)]);
+			const C3 q = rgb(ground[(size_t)std::clamp((int)w_, 0, TOWN_H - 1) * TOWN_W + std::clamp((int)u, 0, TOWN_W - 1)]);
 			const float w = powf(std::max(b[k], 0.f), 5) + 1e-6f;
 			for (int c = 0; c < 3; c++) s.c[c] += q.c[c] * w;
 			all += w;
@@ -174,9 +163,17 @@ static std::shared_ptr<TownLand> make_town(int type, const uint32_t* px, int pit
 		for (float& c : s.c) c /= all;
 		return s;
 	};
-	C3 low[TOWN_W]; // the painting's lowest rows, wide: the ground below starts in their colour
-	for (int x = 0; x < TOWN_W; x++) { C3 s = {}; int n = 0; for (int k = -60; k <= 60; k += 5) for (int y = TOWN_H - 18; y < TOWN_H; y += 4) { const C3 q = rgb(clean[(size_t)y * TOWN_W + std::clamp(x + k, 0, TOWN_W - 1)]); for (int j = 0; j < 3; j++) s.c[j] += q.c[j]; n++; } for (float& c : s.c) c /= n; low[x] = s; }
-
+	C3 low[TOWN_W], pond = {}; // the painting's lowest rows, wide: the ground below starts in their colour; its water's
+	float ponds = 0;
+	for (int i = N - TOWN_W * 40; i < N; i++) if (water[i] > 200) { const C3 q = rgb(clean[i]); for (int j = 0; j < 3; j++) pond.c[j] += q.c[j]; ponds++; }
+	for (float& c : pond.c) c /= std::max(ponds, 1.f);
+	for (int x = 0; x < TOWN_W; x++) {
+		C3 s = {};
+		int n = 0;
+		for (int k = -50; k <= 50; k += 4) for (int y = TOWN_H - 14; y < TOWN_H; y += 3) if (const size_t i = (size_t)y * TOWN_W + std::clamp(x + k, 0, TOWN_W - 1); water[i] < 40) { const C3 q = rgb(clean[i]); for (int j = 0; j < 3; j++) s.c[j] += q.c[j]; n++; }
+		if (n) for (float& c : s.c) c /= n; else s = mean;
+		low[x] = s;
+	}
 	L->paint.resize(M), L->sky.assign(M, 0), L->deep.resize((size_t)M * 4), L->flow.assign((size_t)M * 4, 0);
 	std::vector<float> fill((size_t)M * 4);
 	double up[4] = {}, lw[4] = {}, gr[4] = {};
@@ -189,14 +186,17 @@ static std::shared_ptr<TownLand> make_town(int type, const uint32_t* px, int pit
 		const size_t i = (size_t)y * TOWN_W + x;
 		uint32_t c = clean[i];
 		float z = deep[i] / 65535.f, s = sky[i] / 255.f, w = water[i] / 255.f;
-		if (ry >= TOWN_H - 26) { // ground of our own
-			const float n = noise(rx / 11.f, ry / 6.f) * .6f + noise(rx / 4.f, ry / 3.f) * .4f, a = ease(TOWN_H - 26.f, TOWN_H, ry + (n - .5f) * 26), below = ease(TOWN_H, TOWN_H + 90, (float)ry);
-			if (a > 0) {
-				const float g = ground_at((float)ry);
-				C3 q = pieces((rx - 400) * g + 3000, (ry - TOWN_H) * 1.15f + 2000), p = rgb(c);
-				for (int j = 0; j < 3; j++) { const float t = std::clamp(low[x].c[j] / std::max(mean.c[j], 1.f), .55f, 1.6f); q.c[j] *= t + (1 - t) * below; p.c[j] += (q.c[j] - p.c[j]) * a; }
+		if (ry >= TOWN_H - 16) { // ground of our own; a pond that reaches the lower edge goes on in it
+			const float n = noise(rx / 11.f, ry / 6.f) * .6f + noise(rx / 4.f, ry / 3.f) * .4f, g = ground_at((float)ry), below = ease(TOWN_H, TOWN_H + 72, (float)ry);
+			if (ry >= TOWN_H) {
+				const float x2 = MID + (rx - MID) * g + (n - .5f) * std::min(ry - TOWN_H, 24) * .5f;
+				const int xs = (int)(x2 < 0 ? -1 - x2 : x2 >= TOWN_W ? 2 * TOWN_W - 1 - x2 : x2);
+				w = water[(size_t)(TOWN_H - 3) * TOWN_W + std::clamp(xs, 0, TOWN_W - 1)] / 255.f;
+			}
+			if (const float a = ease(TOWN_H - 16.f, TOWN_H, ry + (n - .5f) * 16); a > 0) {
+				C3 q = pieces((rx - MID) * g + 3000, (ry - TOWN_H) * 1.15f + 2000), p = rgb(c);
+				for (int j = 0; j < 3; j++) { const float t = std::clamp(low[x].c[j] / std::max(mean.c[j], 1.f), .55f, 1.6f); q.c[j] *= t + (1 - t) * below; q.c[j] += (pond.c[j] * (.94f + .12f * n) - q.c[j]) * w; p.c[j] += (q.c[j] - p.c[j]) * a; }
 				c = pack(p);
-				if (patch[4]) w = std::max(w, a * ease(TOWN_H - 2.f, TOWN_H + 14.f, (float)ry)); else w *= 1 - a;
 			}
 			if (ry >= TOWN_H - 1) z = log2f(ground_at((float)ry)) / 5;
 		}
@@ -206,12 +206,12 @@ static std::shared_ptr<TownLand> make_town(int type, const uint32_t* px, int pit
 		const C3 q = rgb(clean[i]);
 		const float k = s > .97f ? 1.f : 0.f;
 		const int out_ = rx < 0 ? -rx : rx - TOWN_W + 1; // (the sky doesn't go on mirrored: with clouds from elsewhere)
-		const size_t i2 = (size_t)y * TOWN_W + (rx < 0 ? 520 + rx : rx >= TOWN_W ? rx - 520 : x);
+		const size_t i2 = (size_t)y * TOWN_W + (rx < 0 ? 480 + rx : rx >= TOWN_W ? rx - 480 : x);
 		const float g = ease(2, 46, (float)out_), k2 = out_ > 0 && sky[i2] > 247 ? g : 0.f, k1 = k * (1 - (k2 > 0 ? g : 0.f));
 		const C3 q2 = rgb(clean[i2]);
 		for (int j = 0; j < 3; j++) fill[o * 4 + j] = q.c[j] * k1 + q2.c[j] * k2;
 		fill[o * 4 + 3] = k1 + k2;
-		if (rx == x && ry == y) { double* t = k > 0 ? y < 60 ? up : lw : s < .5f && y > 200 ? gr : nullptr; if (t) { for (int j = 0; j < 3; j++) t[j] += q.c[j]; t[3]++; } }
+		if (rx == x && ry == y) { double* t = k > 0 ? y < 26 ? up : lw : s < .5f && y > 150 && w < .1f ? gr : nullptr; if (t) { for (int j = 0; j < 3; j++) t[j] += q.c[j]; t[3]++; } }
 	}
 	{
 		auto z = [&](int i) { return (int)L->deep[(size_t)i * 4]; };
@@ -326,25 +326,16 @@ float town_depth(uint16_t v) { return exp2f((v / 65535.f - .05f) / .9f * 5); } /
 static uint16_t depth_to(float d) { return (uint16_t)(std::clamp(log2f(d) / 5 * .9f + .05f, 0.f, 1.f) * 65535); }
 
 // ---------------------------------------------------------------- the buildings
-bool dark_town(int type) { return type == 3 || type == 4 || type == 5 || type == 7 || type == 9 || type == 11; } // painted by the light of its fires and windows
-#define B(n) (1ull << n)
-static const uint64_t BURNS[TOWNS] = { B(2) | B(3), 0, B(16), 0, 0, 0, 0, 0, B(16) | B(18) | B(19) | B(35) | B(42) | B(36) | B(43), 0, B(16) | B(26) | B(40) | B(41) | B(5) }; // in the sunny ones: lamps, forges, firebirds
-#undef B
-struct Own { uint8_t type, id; float d; int soft; }; // what doesn't stand on the ground: how far away (0: as the others); 1: see-through before the sky, 2: everywhere
-static const Own OWN[] = { { 0, 36, 9, 2 }, { 0, 43, 9, 2 }, { 1, 36, 2.6f, 0 }, { 1, 43, 2.6f, 0 }, { 3, 26, 2.2f, 2 }, { 3, 21, 6, 2 }, { 4, 17, 0, 1 }, { 5, 21, 0, 2 }, { 8, 26, 9, 2 }, { 8, 36, 0, 1 }, { 8, 43, 0, 1 }, { 9, 26, 12, 2 }, { 10, 31, 0, 1 }, { 10, 38, 0, 1 }, { 10, 6, 0, 1 }, { 10, 20, 0, 1 }, { 11, 26, 9, 2 }, { 11, 33, 0, 1 }, { 11, 40, 0, 1 }, { 11, 16, 0, 1 } };
-static int s_type = -1;
-static bool mirrored(int id) { return s_type == 9 && (id == 35 || id == 42); } // the cove's temple: its painted reflection goes, the water has one
-static Own own(int type, int id) { for (const Own& o : OWN) if (o.type == type && o.id == id) return o; return {}; }
-// The castle's bay and beach come with its docks and its bigger walls: they lie, in the plane of the painting's own water
-static bool lies(int id, int X, int Y) { return s_type == 0 && Y >= 181 && (id == 6 || id == 20 || ((id == 8 || id == 9) && (X < 575 || Y >= 205))); }
+bool dark_town(int type) { return type == 3 || type == 5; } // painted by the light of its fires and windows
 // How deep a building is: at its foot as the ground there (or what it stands on), leaning back a little above, round at its sides.
-static std::shared_ptr<const std::vector<uint16_t>> shape_of(const TownLand& land, const TownPart& p, float fixed, std::vector<float>& all) // all: of what is drawn so far, 800 x 374
+static std::shared_ptr<const std::vector<uint16_t>> shape_of(const TownLand& land, const TownPart& p, std::vector<float>& all) // all: of what is drawn so far
 {
 	const int w = p.w, h = p.h;
+	const float fixed = p.far_;
 	const auto& px = p.pic->px;
 	auto solid = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && px[(size_t)y * w + x] >> 24 > 170; };
 	std::vector<float> foot(w, -1e6f), z(w), z2(w);
-	for (int x = 0; x < w; x++) for (int y = h - 1; y >= 0; y--) if (solid(x, y) && !lies(p.id, p.x + x, p.y + y)) { foot[x] = (float)y + 1; break; }
+	for (int x = 0; x < w; x++) for (int y = h - 1; y >= 0; y--) if (solid(x, y)) { foot[x] = (float)y + 1; break; }
 	for (int x = 1; x < w; x++) foot[x] = std::max(foot[x], foot[x - 1] - .5f); // what hangs over belongs to the foot beside it
 	for (int x = w - 2; x >= 0; x--) foot[x] = std::max(foot[x], foot[x + 1] - .5f);
 	for (int x = 0; x < w; x++) {
@@ -354,7 +345,7 @@ static std::shared_ptr<const std::vector<uint16_t>> shape_of(const TownLand& lan
 	// Each piece of it stands in one place and turns away by 45 degrees at most, whatever hill or water its columns end on: else it would bend when the camera moves
 	std::vector<int> piece(w, -1);
 	int n_ = 0;
-	for (int x = 0; x < w; x++) { bool any = false; for (int y = 0; y < h && !any; y++) any = solid(x, y) && !lies(p.id, p.x + x, p.y + y); if (any) piece[x] = x && piece[x - 1] >= 0 ? piece[x - 1] : n_++; }
+	for (int x = 0; x < w; x++) { bool any = false; for (int y = 0; y < h && !any; y++) any = solid(x, y); if (any) piece[x] = x && piece[x - 1] >= 0 ? piece[x - 1] : n_++; }
 	if (n_ && fixed <= 0) {
 		for (int x = 1; x < w; x++) if (piece[x] < 0) piece[x] = piece[x - 1], z[x] = z[x - 1]; else if (piece[x] == piece[x - 1]) z[x] = std::min(z[x], z[x - 1] * (1 + 1 / F));
 		for (int x = w - 2; x >= 0; x--) if (piece[x] < 0) piece[x] = piece[x + 1], z[x] = z[x + 1]; else if (piece[x] == piece[x + 1]) z[x] = std::min(z[x], z[x + 1] * (1 + 1 / F));
@@ -382,10 +373,139 @@ static std::shared_ptr<const std::vector<uint16_t>> shape_of(const TownLand& lan
 		const size_t i = (size_t)y * w + x;
 		const float up = std::max(foot[x] - y, 0.f), e = std::clamp(in[i] / R, 0.f, 1.f), round = 1 - sqrtf(1 - (1 - e) * (1 - e));
 		const int X = p.x + x, Y = p.y + y;
-		const bool flat = lies(p.id, X, Y);
-		const float d = flat ? town_depth(land.deep[((size_t)(Y + TOWN_Y0) * TOWN_MW + 520 + TOWN_X0) * 4]) : z2[x] * (1 + .10f * up / F + (fixed > 0 ? 0.f : round * std::min(up / R, 1.f) * R * .8f / F));
-		(*o)[i * 4] = depth_to(d), (*o)[i * 4 + 1] = lamp[i] * 257, (*o)[i * 4 + 2] = flat ? 0 : (uint16_t)(thick / 128 * 65535);
+		const float d = z2[x] * (1 + .10f * up / F + (fixed > 0 ? 0.f : round * std::min(up / R, 1.f) * R * .8f / F));
+		(*o)[i * 4] = depth_to(d), (*o)[i * 4 + 1] = lamp[i] * 257, (*o)[i * 4 + 2] = (uint16_t)(thick / 128 * 65535);
 		if (p.soft != 2 && px[i] >> 24 > 127 && X >= 0 && Y >= 0 && X < TOWN_W && Y < TOWN_H) all[(size_t)Y * TOWN_W + X] = d;
+	}
+	return o;
+}
+void town_shapes(Town& t)
+{
+	std::vector<float> all(TOWN_W * TOWN_H);
+	for (int y = 0; y < TOWN_H; y++) for (int x = 0; x < TOWN_W; x++) all[(size_t)y * TOWN_W + x] = town_depth(*t.land, x + TOWN_X0, y + TOWN_Y0);
+	for (TownPart& p : t.parts) p.deep = shape_of(*t.land, p, all);
+}
+void town_lamps(const TownLand& l, int id, int w, int h, std::vector<TownGlow>& glow) { std::vector<uint8_t> lamp; light_up(l, id, w, h, lamp, &glow); }
+std::shared_ptr<MapData> town_around(int type, const TownLand& l, int rw, int rh)
+{
+	static uint32_t id = 0x40000000;
+	auto m = std::make_shared<MapData>();
+	m->id = ++id, m->w = m->h = 4, m->cell.assign(4 * 4 * 4, 0), m->avg = 0xff404040;
+	Land& g = m->land[0];
+	g.w = g.h = 17, g.z.assign(17 * 17, 0), g.sw = g.sh = 32, g.shore.assign(32 * 32, -100);
+	memcpy(m->sky[0], l.up, 12), memcpy(m->sky[1], l.low, 12);
+	static const int GROUND[TOWNS] = { T_GRASS, T_ROUGH, T_GRASS, T_GRASS, T_WASTE, T_ROUGH };
+	m->ground = GROUND[type];
+	static const struct { const char* low; uint32_t leaf, rock; } KIT[TOWNS] = { { "BBRBB", 0x4c6a2c, 0x76706a }, { "RBRRB", 0x6a7434, 0x9a8468 }, { "BBBRB", 0x3c7a24, 0x7a7a6a }, { "BRBBR", 0x5c7434, 0x6e6c62 }, { "RRCRB", 0x6d7434, 0xa05a34 }, { "RDRSR", 0x3a3430, 0x4a4650 } };
+	static const struct { char c; int first, n; float wide, high; } K[] = { { 'P', M_PINE, 3, 58, 360 }, { 'D', M_DEAD, 2, 60, 250 }, { 'W', M_WILLOW, 2, 84, 280 }, { 'B', M_BUSH, 2, 36, 40 }, { 'R', M_ROCK, 3, 46, 40 }, { 'S', M_SPIKE, 2, 60, 210 }, { 'C', M_CACTUS, 1, 30, 150 }, { 'Y', M_CRYSTAL, 1, 24, 78 } };
+	const auto& k = KIT[type];
+	const TownView v = town_view(rw, rh);
+	const float low = rh / v.s; // the lowest row in view
+	int n = type * 1000;
+	auto rnd = [&] { return hash(++n, 4711); };
+	const float edge_ = PANEL_W / v.s / 2 + 4;
+	for (int i = 0; i < 110; i++) { // below the painting, left and right of the interface: a row along its edge, then bigger ones before it
+		const bool row1 = i < 60;
+		const float row = row1 ? TOWN_H + 3 + 6 * rnd() : TOWN_H + 11 + (low - TOWN_H + 20) * sqrtf(rnd()), side = i & 1 ? 1.f : -1.f, x = MID + side * (row1 ? edge_ - 5 + (i / 2 + rnd()) * 7 : edge_ + 8 + 190 * rnd()), d = ground_at(row), near_ = ease((float)TOWN_H, low, row);
+		const char c = row1 ? rnd() > .75f ? 'R' : k.low[(int)(rnd() * 1.99f)] : k.low[(int)(rnd() * .999f * strlen(k.low))];
+		const auto* q = K;
+		while (q->c != c) q++;
+		if (const int X = (int)x + TOWN_X0, Y = (int)row + TOWN_Y0; X < 0 || X >= TOWN_MW || Y >= TOWN_MH || l.deep[((size_t)Y * TOWN_MW + X) * 4 + 2] > 9000) continue; // (a pond)
+		const float high = (row1 ? 9 : 9 + 12 * near_) * (.7f + .6f * rnd()) * (strchr("PDWSC", c) ? 1.9f : 1.f), size = std::min(high / q->high, high * 1.6f / q->wide);
+		float o[3];
+		town_spot(v, x, row, d, o);
+		bool room = true;
+		for (const Plant& p : m->plants) if (hypotf(p.x - o[0], (p.y - o[1]) * 1.5f) < q->wide * size * .6f + (row1 ? 2 : 7)) room = false;
+		if (!room) continue;
+		const float a = .8f + .35f * rnd(), lay = c == 'Y' ? 0.f : .45f; // in the ground's own tone
+		const uint32_t col = c == 'R' || c == 'S' ? k.rock : c == 'C' ? 0x547833 : c == 'Y' ? 0x4a78c8 : k.leaf;
+		float t[3];
+		for (int j = 0; j < 3; j++) t[j] = ((col >> (16 - 8 * j) & 255) / 255.f * .85f * (1 - lay) + l.ground[j] * 1.15f * lay) * a;
+		m->plants.push_back({ o[0], o[1], -1, rnd() * 6.28f, t[0], t[1], t[2], size, q->first + std::min((int)(rnd() * q->n), q->n - 1) });
+	}
+	return m;
+}
+
+// The painting's pixel under a point of the window: of the nearest building that has one there, or of the painting itself
+static bool unproject(const TownView& v, const Camera& c, float u, float w, float d, float& x, float& y) // of the things that deep
+{
+	x = MID + (u - .5f) * 2 * v.row * c.aspect, y = v.row + (w - .5f) * 2 * v.row;
+	for (int i = 0; i < 4; i++) {
+		float p[3], pu, pv, far_;
+		town_spot(v, x, y, d, p);
+		if (!camera_project(c, p[0], p[1], p[2], pu, pv, far_)) return false;
+		x += (u - pu) * 2 * v.row * c.aspect, y += (w - pv) * 2 * v.row;
+	}
+	return true;
+}
+int town_pick(float u, float t, int& x, int& y)
+{
+	const auto w = scene_latest();
+	if (!w || !w->town) return -2;
+	const TownView v = town_view(w->rw, w->rh);
+	const Camera c = hd_camera();
+	float px = -20, py = -20;
+	const auto& parts = w->town->parts;
+	for (size_t i = parts.size(); i-- > 0;) {
+		const TownPart& p = parts[i];
+		if (p.soft == 2) continue;
+		float d = town_depth((*p.deep)[((size_t)(p.h * 2 / 3) * p.w + p.w / 2) * 4]);
+		for (int k = 0; k < 2; k++) { // its depth there
+			if (!unproject(v, c, u, t, d, px, py)) break;
+			const int X = (int)floorf(px) - p.x, Y = (int)floorf(py) - p.y;
+			if (X < 0 || Y < 0 || X >= p.w || Y >= p.h) break;
+			d = town_depth((*p.deep)[((size_t)Y * p.w + X) * 4]);
+			if (k && p.pic->px[(size_t)Y * p.w + X] >> 24 > 60 && px < TOWN_W && py < TOWN_H) { x = (int)px, y = (int)py; return (int)i; }
+		}
+	}
+	float d = 1.5f; // the ground or a hill
+	for (int k = 0; k < 4; k++) { if (!unproject(v, c, u, t, d, px, py)) return -2; d = town_depth(*w->town->land, std::max((int)px + TOWN_X0, 0), std::max((int)py + TOWN_Y0, 0)); }
+	if (px < 0 || py < 0 || px >= TOWN_W || py >= TOWN_H) return -2;
+	x = (int)px, y = (int)py;
+	return -1;
+}
+bool town_check() // at rest the camera sees the painting as painted
+{
+	for (int n = 0; n < 3; n++) {
+		const int S[3][2] = { { 1770, 996 }, { 1024, 768 }, { 2560, 1080 } };
+		World w;
+		w.rw = S[n][0], w.rh = S[n][1];
+		const TownView v = town_view(w.rw, w.rh);
+		Camera c;
+		c.fov = 2 * atanf(w.rh / 2.f / (F * v.s)), c.aspect = (float)w.rw / w.rh, c.dist = F * 1.3f, c.yaw = 0, c.pitch = asinf(v.sin), c.tx = MID, c.ty = -v.cos * c.dist, c.tz = v.eye - v.sin * c.dist;
+		for (float d : { 1.f, 2.f, 7.f }) for (float x : { 0.f, 320.f, 630.f }) for (float y : { 5.f, 140.f, 250.f }) {
+			float p[3], a, b, f, bx, by;
+			town_spot(v, x, y, d, p);
+			if (!camera_project(c, p[0], p[1], p[2], a, b, f) || fabsf(a * w.rw - (w.rw / 2.f + (x - MID) * v.s)) > .05f || fabsf(b * w.rh - y * v.s) > .05f || fabsf(f - F * d) > .1f) return false;
+			if (!unproject(v, c, a, b, d, bx, by) || fabsf(bx - x) + fabsf(by - y) > .05f) return false;
+			if (float q[3]; town_spot(v, x, y + 1, ground_at(y + 1), q), fabsf(q[2]) > .01f) return false; // the ground is level
+		}
+	}
+	return fabsf(town_depth(depth_to(2.5f)) - 2.5f) < .001f;
+}
+
+std::string town_spots() // for the tests: of every building a point in the open: its id, the painting there, the window
+{
+	const auto w = scene_latest();
+	std::string o;
+	if (!w || !w->town) return o;
+	const TownView v = town_view(w->rw, w->rh);
+	const Camera c = hd_camera();
+	std::vector<int> top(TOWN_W * TOWN_H, -1);
+	const auto& parts = w->town->parts;
+	for (size_t i = 0; i < parts.size(); i++) for (int y = 0; y < parts[i].h; y++) for (int x = 0; x < parts[i].w; x++)
+		if (const int X = parts[i].x + x, Y = parts[i].y + y; X >= 0 && Y >= 0 && X < TOWN_W && Y < TOWN_H && parts[i].pic->px[(size_t)y * parts[i].w + x] >> 24 > 60) top[Y * TOWN_W + X] = (int)i;
+	for (size_t i = 0; i < parts.size(); i++) {
+		int best = 0, bx = 0, by = 0;
+		for (int y = 5; y < TOWN_H - 5; y += 2) for (int x = 5; x < TOWN_W - 5; x += 2) {
+			int n = 0;
+			if (top[y * TOWN_W + x] == (int)i) for (int b = -5; b <= 5; b += 5) for (int a = -5; a <= 5; a += 5) n += top[(y + b) * TOWN_W + x + a] == (int)i;
+			if (n > best) best = n, bx = x, by = y;
+		}
+		float q[3], a, b, f;
+		if (!best) continue;
+		town_spot(v, bx + .5f, by + .5f, town_depth((*parts[i].deep)[((size_t)(by - parts[i].y) * parts[i].w + bx - parts[i].x) * 4]), q);
+		if (camera_project(c, q[0], q[1], q[2], a, b, f)) { char l[80]; sprintf(l, "%d %d %d %d %d %d,", parts[i].id, best, bx, by, (int)(a * w->rw), (int)(b * w->rh)); o += l; }
 	}
 	return o;
 }
@@ -393,9 +513,9 @@ static std::shared_ptr<const std::vector<uint16_t>> shape_of(const TownLand& lan
 // ================================================================ the renderer's part
 extern const char *TOWN_SCENE, *TOWN_GBUF, *TOWN_ENLARGE;
 static const char* TOWN_LIB = R"(
-const float FL = 858.0;
+const float FL = 686.0; // TOWN_F
 uniform vec4 u_rest; // sine and cosine of the painter's pitch, his height, the painting's row at the middle of the view
-vec3 spot(vec2 p, float d) { vec3 v = vec3(p.x - 400.0, u_rest.w - p.y, FL) * d; return vec3(400.0 + v.x, -v.y * u_rest.x - v.z * u_rest.y, u_rest.z + v.y * u_rest.y - v.z * u_rest.x); }
+vec3 spot(vec2 p, float d) { vec3 v = vec3(p.x - 320.0, u_rest.w - p.y, FL) * d; return vec3(320.0 + v.x, -v.y * u_rest.x - v.z * u_rest.y, u_rest.z + v.y * u_rest.y - v.z * u_rest.x); }
 float deep(float v) { return exp2((v - 0.05) / 0.9 * 5.0); }
 uniform vec4 u_at;   // its corner in the painting, its size
 uniform vec4 u_from; // its corner in the texture, 1 / the texture's size
@@ -451,7 +571,7 @@ uniform vec4 u_look;  // night, relief, waves, how much lamps and fires shine
 uniform vec4 u_state; // buildings: the texture's layer now, the one before, how far from that to this; just built: 0..1
 uniform vec4 u_line;  // under the mouse
 uniform vec3 u_sunw;
-uniform float u_drift; // below 0: a clear night, its stars stay; northern lights
+uniform float u_drift;
 uniform float u_burn; // what's bright on it shines by itself
 #ifdef PART
 vec4 plain(vec2 t) { return textureLod(u_parts, vec3(t * u_from.zw, g_layer), 0.0); }
@@ -591,16 +711,9 @@ void main()
 	o_motion = vec4(0.0, 0.0, 0.0, 1.0);
 	if (u_how.x > 0.5) { // the sky: the painted clouds drift and change
 		const float L = 26.0;
-		float f = max(u_drift, 0.0) / L, a = fract(f), b = fract(f + 0.5);
+		float f = u_drift / L, a = fract(f), b = fract(f + 0.5);
 		vec2 way = vec2(1.0, 0.0), curl = vec2(vnoise(t * 0.012 + time * 0.008), vnoise(t * 0.012 + 40.0 - time * 0.006)) - 0.5;
-		if (u_drift < 0.0) curl = vec2(0.0);
 		vec3 c = mix(enlarge(t - way * (a - 0.5) * L + curl * (a - 0.5) * 9.0).rgb, enlarge(t - way * (b - 0.5) * L + curl * (b - 0.5) * 9.0).rgb, abs(a * 2.0 - 1.0));
-		if (u_drift < 0.0) for (int i = 0; i < 3; i++) { // each a folded curtain, sharp below, rays rising from it
-			float w = float(i), x = t.x * (0.008 + 0.002 * w) + w * 7.3, y = 92.0 - 22.0 * w + 34.0 * (vnoise(vec2(x + time * 0.021, time * 0.03 + w)) - 0.5) + 9.0 * (vnoise(vec2(x * 4.0 - time * 0.06, w)) - 0.5) - v_p.y;
-			float rays = 0.45 + 0.55 * vnoise(vec2(x * 21.0 + 3.0 * vnoise(vec2(x * 3.0, time * 0.10)) + time * 0.12, time * 0.25 + w)), there = smoothstep(0.35, 0.75, vnoise(vec2(x * 1.3 - time * 0.017, time * 0.022 + w * 9.0)));
-			float up = max(y, 0.0) / (46.0 + 40.0 * rays);
-			c += mix(vec3(0.05, 0.42, 0.26), vec3(0.16, 0.12, 0.34), smoothstep(0.35, 1.3, up)) * smoothstep(-7.0, 3.0, y) * exp(-2.3 * up) * rays * there * 0.75;
-		}
 		o_color = o_albedo = vec4(c, 1.0), o_normal = vec4(0.0, 0.0, -1.0, 1.0), o_emit = vec4(0.0), o_depth = vec4(toView(v_w).z, 5.0, 0.0, 1.0), o_more = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	}
@@ -769,7 +882,7 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 	const TownView v = town_view(f.rw, f.rh);
 	glUniform4f(glGetUniformLocation(p, "u_rest"), v.sin, v.cos, v.eye, v.row);
 	glUniform4f(glGetUniformLocation(p, "u_look"), L.night, cfg.relief, cfg.wave_height * .55f, cfg.lights > 0 ? 1.f : 0.f), glUniform3f(glGetUniformLocation(p, "u_sunw"), L.sun[0], L.sun[1], L.sun[2]);
-	glUniform1f(glGetUniformLocation(p, "u_drift"), o.type == 11 ? -1.f : (float)fmod(t * 2.2 * cfg.cloud_speed, 26. * 4096));
+	glUniform1f(glGetUniformLocation(p, "u_drift"), (float)fmod(t * 2.2 * cfg.cloud_speed, 26. * 4096));
 	const GLint at_ = glGetUniformLocation(p, "u_at"), from = glGetUniformLocation(p, "u_from"), how = glGetUniformLocation(p, "u_how"), state = glGetUniformLocation(p, "u_state"), line = glGetUniformLocation(p, "u_line"), burn = glGetUniformLocation(p, "u_burn");
 	glUniform1f(burn, dark_town(o.type));
 	auto grid = [&](int w, int h, float cell, float kind, float back) {
@@ -796,7 +909,7 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 	for (size_t i = 0; i < o.parts.size() && i < s_slots.size(); i++) {
 		const TownPart& q = o.parts[i];
 		const Slot& s = s_slots[i];
-		if (!s.w || (q.soft == 2 && what == TOWN_PARTS_SHADOW) || (what == TOWN_MIRROR && o.type == 9 && (q.id == 36 || q.id == 43))) continue; // (the whirlpool lies in the water)
+		if (!s.w || (q.soft == 2 && what == TOWN_PARTS_SHADOW)) continue;
 		glUniform1f(burn, q.burns);
 		const float age = q.since ? (float)std::clamp((now() - q.since) / 1.6, 0., 1.) : 1.f;
 		const float phase = s.moves && (cfg.smooth || cfg.animation_interp) ? (float)std::clamp((t - s.t) / (cfg.animation_interp ? s.duration : .15), 0., 1.) : 1.f; // (one picture into the next)
@@ -825,7 +938,7 @@ void main()
 	int kind = int(u_life.x + 0.5);
 	vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0, q = c;
 	vec3 h = h3(i + 3.0), g = h3(i * 1.7 + 101.0), p = vec3(0.0);
-	float size = 1.0, a = 1.0, soft = 6.0, turn = 0.0;
+	float size = 1.0, a = 1.0, soft = 5.0, turn = 0.0;
 	vec3 col = vec3(1.0), day = u_sunl * u_lit.x;
 	if (kind == 0) { // smoke, spray
 		vec4 s = u_src[int(i) / 18];
@@ -845,33 +958,33 @@ void main()
 		turn = h.y * 6.28 + t * (h.z - 0.5) * 0.3;
 	} else if (kind <= 4) { // in all of the air: snow, embers, dust in the sun, leaves
 		float d = mix(0.72, 4.2, h.z * h.z), fall = kind == 1 ? 27.0 : kind == 2 ? -21.0 : kind == 3 ? -1.6 : 15.0;
-		vec2 at_ = vec2(fract(h.x + t * wind * (kind == 3 ? 5.0 : 14.0) / d / 900.0) * 900.0 - 50.0, fract(h.y + t * fall * (0.7 + 0.6 * g.x) / d / 470.0) * 470.0 - 10.0);
+		vec2 at_ = vec2(fract(h.x + t * wind * (kind == 3 ? 5.0 : 14.0) / d / 740.0) * 740.0 - 50.0, fract(h.y + t * fall * (0.7 + 0.6 * g.x) / d / 380.0) * 380.0 - 10.0);
 		at_ += vec2(sin(t * (0.6 + g.y) + i) * (kind == 4 ? 14.0 : 6.0), cos(t * (0.4 + g.z) + i * 2.0) * 3.0) / d;
 		p = spot(at_, d);
 		if (p.z < 0.0) a = 0.0;
 		if (kind == 1) size = 0.9 + 1.1 * g.y, a *= 0.85 * u_life.z, col = vec3(0.96, 0.98, 1.0) * (0.2 + 0.85 * day);
-		else if (kind == 2) { float up = at_.y / 470.0, f = 0.5 + 0.5 * sin(t * (5.0 + 7.0 * g.y) + i); size = 0.9 + 1.0 * g.y, a *= smoothstep(0.02, 0.5, up) * (0.45 + 0.55 * f) * u_life.z, col = mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.62, 0.18), g.z) * 3.4; }
+		else if (kind == 2) { float up = at_.y / 380.0, f = 0.5 + 0.5 * sin(t * (5.0 + 7.0 * g.y) + i); size = 0.9 + 1.0 * g.y, a *= smoothstep(0.02, 0.5, up) * (0.45 + 0.55 * f) * u_life.z, col = mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.62, 0.18), g.z) * 3.4; }
 		else if (kind == 3) size = 0.55 + 0.9 * g.y, a *= (0.10 + 0.42 * pow(0.5 + 0.5 * sin(t * (0.5 + g.x) + i), 3.0)) * u_life.z, col = mix(vec3(1.0, 0.93, 0.74), u_air * 1.4, 0.3) * (0.25 + day);
 		else { size = 1.7 + 1.0 * g.y, turn = t * (0.7 + g.x) + i, q.y *= 0.35 + 0.65 * abs(sin(t * (1.1 + g.y) + i * 1.3)), a *= min(u_life.z, 1.0), col = mix(vec3(0.42, 0.52, 0.12), vec3(0.72, 0.45, 0.10), g.z) * (0.15 + day); }
 	} else if (kind == 5) { // fireflies, over the ground
 		float d = mix(0.92, 2.6, h.z);
-		p = spot(vec2(400.0 + (h.x - 0.5) * 860.0, 574.0 / d - 200.0), d);
-		p.z = 6.0 + 40.0 * h.y + 9.0 * sin(t * (0.5 + 0.5 * g.x) + i), p.xy += vec2(sin(t * (0.3 + 0.4 * g.y) + i * 1.7), cos(t * 0.37 + i)) * 22.0;
+		p = spot(vec2(320.0 + (h.x - 0.5) * 690.0, 393.0 / d - 137.0), d);
+		p.z = 5.0 + 32.0 * h.y + 7.0 * sin(t * (0.5 + 0.5 * g.x) + i), p.xy += vec2(sin(t * (0.3 + 0.4 * g.y) + i * 1.7), cos(t * 0.37 + i)) * 22.0;
 		size = 2.3 + 1.2 * g.x, a = pow(max(sin(t * (0.5 + 0.7 * g.z) + i * 2.4), 0.0), 3.0) * u_life.z, col = vec3(0.72, 1.0, 0.25) * 2.2;
 	} else if (kind == 6) { // birds, in flocks of 9 far off
 		float f = floor(i / 9.0), n = mod(i, 9.0), k = fract(t / 95.0 + f * 0.43 + 0.12), side = mod(f, 2.0) < 0.5 ? 1.0 : -1.0, d = 6.0 + f * 1.5;
-		vec2 at_ = vec2(400.0 + side * (k - 0.5) * 1100.0 - side * abs(n - 4.0) * 7.0 - h.x * 6.0, 62.0 + f * 24.0 + (n - 4.0) * 4.5 + h.y * 5.0 + 14.0 * sin(k * 9.0 + f) + 1.5 * sin(t * 0.9 + i));
-		p = spot(at_, d), size = 3.4 * d * (0.85 + 0.3 * h.z), col = mix(vec3(0.09, 0.09, 0.11), u_air, 0.22) * (0.2 + 0.8 * u_lit.x), a = min(u_life.z, 1.0) * smoothstep(0.0, 0.04, k) * smoothstep(1.0, 0.96, k), soft = 1.0;
+		vec2 at_ = vec2(320.0 + side * (k - 0.5) * 900.0 - side * abs(n - 4.0) * 5.6 - h.x * 5.0, 30.0 + f * 13.0 + (n - 4.0) * 3.0 + h.y * 4.0 + 9.0 * sin(k * 9.0 + f) + 1.2 * sin(t * 0.9 + i));
+		p = spot(at_, d), size = 2.7 * d * (0.85 + 0.3 * h.z), col = mix(vec3(0.09, 0.09, 0.11), u_air, 0.22) * (0.2 + 0.8 * u_lit.x), a = min(u_life.z, 1.0) * smoothstep(0.0, 0.04, k) * smoothstep(1.0, 0.96, k), soft = 1.0;
 	} else if (kind == 7) { // bats, to and fro
 		float d = 1.8 + 2.6 * h.z, w = t * (0.33 + 0.25 * g.x) + i * 5.1;
-		vec2 at_ = vec2(400.0 + 330.0 * sin(w * 0.61 + h.x * 6.0) + 60.0 * sin(w * 2.3), 92.0 + 58.0 * h.y + 32.0 * sin(w * 1.7 + 1.0) + 8.0 * sin(w * 5.1));
-		p = spot(at_, d), size = 3.6 * d, col = vec3(0.035, 0.03, 0.04) + 0.06 * u_air, a = min(u_life.z, 1.0), soft = 1.0;
+		vec2 at_ = vec2(320.0 + 264.0 * sin(w * 0.61 + h.x * 6.0) + 48.0 * sin(w * 2.3), 58.0 + 40.0 * h.y + 24.0 * sin(w * 1.7 + 1.0) + 6.0 * sin(w * 5.1));
+		p = spot(at_, d), size = 2.9 * d, col = vec3(0.035, 0.03, 0.04) + 0.06 * u_air, a = min(u_life.z, 1.0), soft = 1.0;
 	} else { // mist, low and slow
-		float d = mix(1.15, 4.6, h.z), wide = 1250.0 * d;
-		p = spot(vec2(400.0, 574.0 / d - 200.0), d);
-		p.x = 400.0 + (fract(h.x + t * (0.0016 + 0.0016 * g.x) * (0.3 + abs(wind))) - 0.5) * wide, p.z = 11.0 * d;
-		float k = abs(p.x - 400.0) / (0.5 * wide);
-		size = (62.0 + 60.0 * h.y) * sqrt(d), q.y *= 0.36, a = 0.23 * u_life.z * smoothstep(1.0, 0.7, k) * (0.65 + 0.35 * sin(t * 0.13 + i)), col = u_air * (0.12 + 0.95 * u_lit.x), soft = 60.0 * d;
+		float d = mix(1.15, 4.6, h.z), wide = 1000.0 * d;
+		p = spot(vec2(320.0, 393.0 / d - 137.0), d);
+		p.x = 320.0 + (fract(h.x + t * (0.0016 + 0.0016 * g.x) * (0.3 + abs(wind))) - 0.5) * wide, p.z = 9.0 * d;
+		float k = abs(p.x - 320.0) / (0.5 * wide);
+		size = (50.0 + 48.0 * h.y) * sqrt(d), q.y *= 0.36, a = 0.23 * u_life.z * smoothstep(1.0, 0.7, k) * (0.65 + 0.35 * sin(t * 0.13 + i)), col = u_air * (0.12 + 0.95 * u_lit.x), soft = 48.0 * d;
 	}
 	float s = sin(turn), k = cos(turn);
 	if (turn != 0.0) q = vec2(q.x * k - q.y * s, q.x * s + q.y * k);
@@ -917,11 +1030,9 @@ void main()
 )";
 extern const char* const TOWN_LIFE[2] = { LIFE_VS, LIFE_FS };
 struct Air { int snow, embers, dust, leaves, flies, birds, bats, mist; float wind, thick; };
-static const Air AIR[TOWNS] = { { 0, 0, 110, 10, 0, 18, 0, 0, .8f, 0 }, { 0, 0, 90, 34, 26, 9, 0, 16, .5f, .8f }, { 1100, 0, 0, 0, 0, 0, 0, 12, 1.4f, .5f }, { 0, 300, 0, 0, 0, 0, 7, 8, .7f, .45f }, { 0, 0, 0, 0, 0, 0, 15, 30, .5f, 1 }, { 0, 26, 90, 0, 0, 0, 9, 12, .2f, .45f },
-	{ 0, 0, 170, 0, 0, 9, 0, 0, 1.3f, 0 }, { 0, 0, 50, 8, 60, 0, 0, 22, .3f, .75f }, { 0, 0, 190, 0, 14, 18, 0, 8, .6f, .5f }, { 0, 0, 0, 0, 24, 9, 4, 16, .6f, .55f }, { 0, 0, 190, 0, 0, 9, 0, 0, 1.5f, 0 }, { 700, 0, 0, 0, 0, 0, 0, 16, .8f, .55f } };
+static const Air AIR[TOWNS] = { { 0, 0, 110, 10, 0, 18, 0, 0, .8f, 0 }, { 0, 0, 180, 0, 0, 9, 0, 0, 1.3f, 0 }, { 0, 0, 60, 34, 40, 9, 0, 14, .4f, .6f }, { 0, 0, 0, 0, 24, 0, 6, 24, .6f, .7f }, { 0, 0, 180, 0, 0, 9, 0, 0, 1.4f, 0 }, { 0, 20, 0, 0, 0, 0, 14, 24, .4f, .6f } };
 struct Stack { int type; float x, y, size; bool built; }; // smoke comes from there, where a building is, or none; size below 0: a waterfall ends there
-static const Stack STACKS[] = { { 0, 347, 251, 1, true }, { 0, 376, 273, .8f, false }, { 0, 375, 311, 1, false }, { 0, 645, 256, .7f, false }, { 0, 745, 301, .9f, false }, { 0, 745, 341, 1, false }, { 0, 63, 158, -.6f, false }, { 1, 753, 123, .9f, true }, { 1, 787, 153, .9f, true }, { 1, 347, 203, -1.2f, false }, { 1, 663, 349, -.9f, true },
-	{ 2, 503, 279, 1, true }, { 2, 583, 270, .9f, true }, { 2, 245, 178, 1, true }, { 2, 402, 285, .9f, false }, { 6, 215, 355, .7f, true }, { 6, 722, 300, 1, true }, { 7, 742, 220, 1, true }, { 9, 755, 295, .9f, true }, { 9, 347, 224, -1.3f, false }, { 8, 700, 235, -1, true }, { 11, 46, 330, .8f, false }, { 11, 432, 341, .9f, false }, { 11, 612, 342, .9f, false }, { 11, 785, 301, .8f, false }, { 11, 136, 273, .6f, false }, { 11, 335, 253, .7f, true } };
+static const Stack STACKS[] = { { 0, 333, 163, .7f, true } };
 void town_life(const World& f, GLuint depth, const TownLight& l, float time) // its target is bound, with GL_ONE, GL_ONE_MINUS_SRC_ALPHA
 {
 	const Town& o = *f.town;

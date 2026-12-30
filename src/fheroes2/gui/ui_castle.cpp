@@ -28,6 +28,7 @@
 #include "castle.h"
 #include "color.h"
 #include "game_assets.h"
+#include "hd2d_town.h"
 #include "icn.h"
 #include "image.h"
 #include "logging.h"
@@ -314,6 +315,10 @@ namespace fheroes2
     {
         const fheroes2::Sprite & image
             = isImagePlayerColorDependent( icnId ) ? getModifiedByColorImage( icnId, icnIndex, castle.GetColor() ) : Assets::getImage( icnId, icnIndex );
+
+        if ( hd2d::addTownPicture( image, icnId, icnIndex, offset, alpha ) ) {
+            return;
+        }
 
         const fheroes2::Rect imageRoi{ offset.x + image.x(), offset.y + image.y(), image.width(), image.height() };
         const fheroes2::Rect overlappedRoi = renderArea ^ imageRoi;

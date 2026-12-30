@@ -50,7 +50,6 @@ struct TownLight { float night, sun[3], day = 1, col[3] = { 1, 1, 1 }, air[3] = 
 void town_life(const World& w, GLuint depth, const TownLight& l, float time); // what moves in the air, over the lit picture
 GLuint town_program(int what);
 void town_shaders(int filter); // all of them, with that filter
-bool dark_town(int type); // painted by the light of its fires and windows
 void town_upload(const World& w, double now);
 void town_draw(const World& w, int what, const TownLight& l, double now);
 

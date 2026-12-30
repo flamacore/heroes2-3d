@@ -100,14 +100,15 @@ struct Battle {
 	Siege siege;
 	float shake[2] = {}, light[4] = { 0, 0, 0, 0 }, wave = -1; // the ground trembles (px); a light over all of it, how strong; a wave of death: how far across it is (0..1)
 };
-// a town (town.cpp): its painting, 800 x 374, taken apart by depth, and its buildings' own pictures. Its world: a unit is a pixel
-// of the painting's lowest row; the painting's camera stands at 400, 0
-constexpr int TOWN_W = 800, TOWN_H = 374, TOWN_X0 = 240, TOWN_Y0 = 40, TOWN_MW = 1280, TOWN_MH = 680; // our land goes on around it: its corner in the maps, their size
+// a town (town.cpp): its painting, 640 x 256, taken apart by depth, and its buildings' own pictures. Its world: a unit is a pixel
+// of the painting's lowest row; the painting's camera stands at 320, 0
+constexpr float TOWN_F = 686; // the camera's focal length: about 50 degrees across
+constexpr int TOWN_W = 640, TOWN_H = 256, TOWN_X0 = 320, TOWN_Y0 = 40, TOWN_MW = 1280, TOWN_MH = 680; // our land goes on around it: its corner in the maps, their size
 struct TownGlow { float x, y, n; uint32_t col; bool lamp; };
 struct TownLamp { uint8_t id, len, who, n; int16_t x, y; }; // a row of a window's pixels, in its building's picture (255: the painting); n: which window
 struct TownLand { std::vector<TownLamp> lamps; std::vector<TownGlow> glow; std::vector<uint32_t> paint, sky, paint2; std::vector<uint16_t> deep, deep2; std::vector<uint8_t> flow; float up[3], low[3], ground[3]; }; // ABGR; depth (log2 / 5), sky, water, lamps; 2: what's behind the edges; colours: overhead, at the horizon, of the ground
 struct TownPic { std::vector<uint32_t> px; std::vector<TownGlow> glow; }; // premultiplied ABGR, from the top; what shines on it: how many pixels, by itself or a lamp when it's dark
-struct TownPart { int id, x, y, w, h, soft; bool over, burns; double since; std::shared_ptr<const TownPic> pic; std::shared_ptr<const std::vector<uint16_t>> deep; }; // soft: 1 some of it is smoke, 2 all see-through; burns: what's bright on it shines; since: just built (0: long ago); deep: depth, lamps, how thick, 0
+struct TownPart { int id, x, y, w, h, soft; bool over, burns; float far_; double since; std::shared_ptr<const TownPic> pic; std::shared_ptr<const std::vector<uint16_t>> deep; }; // soft: 1 some of it is smoke, 2 all see-through; burns: what's bright on it shines; since: just built (0: long ago); deep: depth, lamps, how thick, 0
 struct Town { uint32_t id = 0, set = 0; int type = 0; std::shared_ptr<const TownLand> land; std::vector<TownPart> parts; }; // set: another one when buildings came or went
 struct TownView { float s, row, sin, cos, eye; }; // window pixels per painting pixel; the painting's row at the window's middle, its camera's pitch and height
 void make_land(MapData& m, int level);
@@ -177,17 +178,14 @@ bool battle_pick(float u, float v, const std::vector<Body>& bodies, float& x, fl
 constexpr float MOAT = 24;  // how deep
 constexpr float KEEP_X = 676, KEEP_Y = 256;
 // town.cpp (the game's thread)
-extern bool g_town_panel;                  // its panel is there, no window takes its place
-struct TownWin { int x, y, w, h; };         // a window over the town, in the game's pixels
-extern TownWin g_town_win[8];
-extern int g_town_nwin;
-float town_win_scale(int W, int H);        // how large they are shown: what was asked for, as far as they fit
 extern bool g_town_shown;                  // the last picture is a town in 3D
 extern float g_mouse_u, g_mouse_v;         // where the mouse is in the window (0..1)
-bool town_on();
-void town_left(); // (frees its pictures)
-void town_picture(std::vector<uint32_t>& px, int w, int h); // as battle_picture
-bool town_mouse(int& x, int& y);
+enum { TOWN_LIES = 1, TOWN_WET = 2 }; // what the game drew over the painting: it lies on the ground; it's water
+std::shared_ptr<const TownLand> make_town(int type, const uint32_t* base, const uint32_t* art, const uint8_t* over); // ABGR: the painting alone, with what lies on it, which pixels of that are what
+void town_shapes(Town& t);                 // how deep its buildings are; those with far_ above 0: that far away
+void town_lamps(const TownLand& l, int id, int w, int h, std::vector<TownGlow>& glow); // the windows of a building
+std::shared_ptr<MapData> town_around(int type, const TownLand& l, int rw, int rh); // the renderer wants a map; and what stands before the painting
+int town_pick(float u, float v, int& x, int& y); // the painting's pixel at a point of the picture (0..1); which part of the town that is, -1: the ground, -2: none
 std::string town_spots();
 TownView town_view(int rw, int rh);
 void town_spot(const TownView& v, float x, float y, float d, float o[3]); // a point of the painting, that deep: its place
@@ -195,6 +193,7 @@ float town_depth(uint16_t v);
 inline float town_depth(const TownLand& l, int x, int y) { return town_depth(l.deep[((size_t)std::min(y, TOWN_MH - 1) * TOWN_MW + std::min(x, TOWN_MW - 1)) * 4]); }
 uint32_t town_colour(int x, int y); // (the renderer's) of 16 x 16 pixels of the maps
 Camera town_camera(const World& w, double now); // (the renderer's)
+bool dark_town(int type);                  // painted by the light of its fires and windows
 bool town_check();                         // (tests)
 
 const Camera& hd_camera(); // the one of the last picture

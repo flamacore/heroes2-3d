@@ -399,35 +399,6 @@ static DWORD WINAPI render_thread(void*)
 		glUniform1i(L(s_present, "u_holes"), 0);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		hd_prof("over it");
-		const float k = std::clamp(cfg.town_size, .4f, 1.f), u = show && b->town ? town_win_scale(s_uiw, s_uih) : 1.f;
-		if (show && b->town && (k < 1 || cfg.town_ui > 1)) {
-			for (Target* t_ : { &s_small, &s_mid }) { if (!t_->n) t_->fmt[t_->n++] = GL_RGBA8; t_->resize(w, h); }
-			glBlitNamedFramebuffer(s_final.fbo, s_small.fbo, 0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST); // all of it: the windows are cut out of this
-			const int n = g_town_nwin, PW = std::min(800, s_uiw), PH = std::min(226, s_uih);
-			float holes[9][4];
-			int m = 0;
-			for (int i = 0; i < n; i++, m++) { const TownWin r = g_town_win[i]; holes[m][0] = (float)r.x, holes[m][1] = (float)r.y, holes[m][2] = (float)(r.x + r.w + 9), holes[m][3] = (float)(r.y + r.h + 9); }
-			if (g_town_panel) holes[m][0] = (s_uiw - PW) / 2.f, holes[m][1] = (float)(s_uih - PH), holes[m][2] = (s_uiw + PW) / 2.f, holes[m][3] = (float)s_uih, m++;
-			if (m) glUniform4fv(L(s_present, "u_hole"), m, holes[0]);
-			glUniform1i(L(s_present, "u_holes"), m);
-			glDrawArrays(GL_TRIANGLES, 0, 3); // the town without them
-			const int tw = std::max(1, (int)(w * k + .5f)), th = std::max(1, (int)(h * k + .5f)), tx = (w - tw) / 2, ty = (h - th) / 2;
-			glBlitNamedFramebuffer(s_final.fbo, s_mid.fbo, 0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-			float black[4] = { 0, 0, 0, 1 };
-			glClearNamedFramebufferfv(s_final.fbo, GL_COLOR, 0, black);
-			glBlitNamedFramebuffer(s_mid.fbo, s_final.fbo, 0, 0, w, h, tx, ty, tx + tw, ty + th, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-			const float sx = (float)w / s_uiw, sy = (float)h / s_uih;
-			if (g_town_panel) { // at the lower edge of the small town
-				const float up = std::min(u, (float)s_uiw / PW);
-				glBlitNamedFramebuffer(s_small.fbo, s_final.fbo, (int)((w - PW * sx) / 2), 0, (int)((w + PW * sx) / 2), (int)(PH * sy), (int)((w - PW * sx * up) / 2), ty, (int)((w + PW * sx * up) / 2), ty + (int)(PH * sy * up), GL_COLOR_BUFFER_BIT, GL_LINEAR);
-			}
-			for (int i = 0; i < n; i++) { // the windows, about the middle
-				const TownWin r = g_town_win[i];
-				const float x0 = r.x * sx, x1 = (r.x + r.w) * sx, y0 = h - (r.y + r.h) * sy, y1 = h - r.y * sy, cx = w / 2.f, cy = h / 2.f;
-				glBlitNamedFramebuffer(s_small.fbo, s_final.fbo, (int)x0, (int)y0, (int)x1, (int)y1, (int)(cx + (x0 - cx) * u), (int)(cy + (y0 - cy) * u), (int)(cx + (x1 - cx) * u), (int)(cy + (y1 - cy) * u), GL_COLOR_BUFFER_BIT, GL_LINEAR);
-			}
-			glBindFramebuffer(GL_FRAMEBUFFER, s_final.fbo);
-		}
 		menu_frame(w, h, fps, show && !g_bare && (b->battle || b->tags) ? b.get() : nullptr, (float)w / s_uiw);
 		// Capture bursts on successive frames, even if the encoder is still busy.
 		// Above the memory budget defer readback, not the whole render loop.

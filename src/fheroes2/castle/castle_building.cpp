@@ -30,6 +30,7 @@
 #include "castle_building_info.h"
 #include "game_assets.h"
 #include "game_delays.h"
+#include "hd2d_town.h"
 #include "icn.h"
 #include "image.h"
 #include "maps_fileinfo.h"
@@ -195,6 +196,8 @@ namespace
             return;
         }
 
+        hd2d::setTownBuilding( building );
+
         const uint32_t index = [building, race]() -> uint32_t {
             switch ( building ) {
             case BUILD_MAGEGUILD2:
@@ -333,6 +336,8 @@ namespace
         fheroes2::Display & display = fheroes2::Display::instance();
 
         const int castleRace = castle.GetRace();
+
+        hd2d::startTownPicture( castleRace, offset );
 
         const fheroes2::Sprite & townbkg = Assets::getImage( getTownIcnId( castleRace ), 0 );
         const fheroes2::Rect max( offset.x, offset.y, townbkg.width(), townbkg.height() );
@@ -496,5 +501,6 @@ void CastleDialog::redrawAllBuildings( const Castle & castle, const fheroes2::Po
                                        const CastleDialog::FadeBuilding & alphaBuilding, const uint32_t animationIndex )
 {
     redrawCastleBuildings( castle, offset, buildings, alphaBuilding, animationIndex );
+    hd2d::showTown();
     fheroes2::drawCastleName( castle, fheroes2::Display::instance(), offset );
 }
