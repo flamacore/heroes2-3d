@@ -500,6 +500,29 @@ vec3 current(vec2 p, vec2 F, float t)
 	}
 	return r;
 }
+// A whirlpool: x: streaks that wind into it, 0..1; yz: the slope of its funnel; w: how near its middle is, 0..1
+uniform int u_nwhirls;
+uniform vec2 u_whirls[12]; // map px
+vec4 whirl(vec2 p, float t)
+{
+	vec4 o = vec4(0.0);
+	for (int i = 0; i < u_nwhirls; i++) {
+		vec2 q = p - u_whirls[i];
+		float r = length(q) / 46.0;
+		if (r > 1.35) continue;
+		float n = 0.0;
+		for (int k = 0; k < 2; k++) { // two sets in turn: each starts straight and is wound up, faster in the middle
+			float f = fract(t * 0.30 + float(k) * 0.5), a = 0.9 * log(r + 0.12) - (f - 0.5) * 2.7 / (r + 0.22), s = 0.0;
+			vec2 z = mat2(cos(a), sin(a), -sin(a), cos(a)) * q * (1.0 + 0.45 * (f - 0.5)) + float(k * 53 + i * 17);
+			vec2 c = float(k * 53 + i * 17) + vec2(0.0), way = vec2(-(z - c).y, (z - c).x) * 0.085;
+			for (int j = -3; j <= 3; j++) s += vnoise((z + way * float(j)) * 0.23);
+			n += (1.0 - abs(2.0 * f - 1.0)) * smoothstep(0.36, 0.66, s / 7.0);
+		}
+		float in_ = 1.0 - smoothstep(0.75, 1.35, r);
+		o += vec4(n * in_, q / 46.0 * 3.4 * exp(-r * r * 3.0) * in_, 1.0 - smoothstep(0.0, 1.0, r));
+	}
+	return o;
+}
 float caustic(vec2 p, float t)
 {
 	float c = 0.0;
@@ -533,6 +556,8 @@ void main()
 	float run = min(length(F) * 1.3, 1.0) * (1.0 - smoothstep(14.0, 46.0, d)); // a river: not the sea's waves, but its current
 	vec3 C = vec3(0.5, 0.0, 0.0);
 	if (run > 0.01) C = current(w, F, t), slope = mix(slope, C.yz * 1.5 * smoothstep(-1.0, 5.0, d) * u_sea.x * (1.0 - 0.5 * mud), run);
+	vec4 W = whirl(p, t);
+	slope = slope * (1.0 - 0.7 * W.w) + W.yz;
 	vec3 nw = normalize(vec3(-slope, 1.0)), V = -normalize(v);
 	float cosv = max(dot(V, dirView(vec3(0, 0, 1))), 0.15), bedd = clamp(d * 0.62, 0.0, 30.0) * mix(1.6, 1.0, wide);
 	vec3 bed = bedAt(p + nw.xy * min(d, 16.0) * 1.2) * mix(0.8, 0.55, smoothstep(0.0, 6.0, d));
@@ -544,6 +569,8 @@ void main()
 	body = mix(body, vec3(0.085, 0.215, 0.33) * (0.8 + 0.5 * mix(fbm(w * 0.09 - t * vec2(0.05, 0.08)), C.x, run)), 0.72 * (1.0 - wide) * (1.0 - mud)); // a river, not a wet patch
 	body = mix(body, body * (0.72 + 0.56 * C.x) + vec3(0.09, 0.13, 0.15) * (1.0 - 0.6 * mud) * smoothstep(0.66, 0.95, C.x), run); // its streaks
 	body *= clamp(1.0 + dot(nw.xy, u_sunw.xy) * 0.75 * u_sea.w, 0.78, 1.45); // the swell: its sunny and its dark sides
+	body *= 1.0 - 0.80 * smoothstep(0.35, 1.0, W.w); // the funnel
+	body = mix(body, body * 1.5 + vec3(0.05, 0.10, 0.12), W.x * 0.6);
 	vec3 cj = chop * rip * 1.2 * (1.0 - run);
 	float fold = (1.0 - cj.x) * (1.0 - cj.y) - cj.z * cj.z, crest = smoothstep(0.45, 0.05, fold) * 0.6 * wide;
 	float pattern = fbm(w * 0.07 + vec2(t * 0.07, t * 0.05)), lace = fbm(w * 0.19 - vec2(t * 0.11, t * 0.08));
@@ -552,6 +579,7 @@ void main()
 	float bands = (1.0 - smoothstep(8.0, 34.0, d)) * smoothstep(0.6, 0.95, sin(d * 0.42 + t * 0.9 + pattern * 3.0) * 0.5 + 0.5);
 	float cover = clamp(crest * 1.2 + (shore * 0.95 + bands * 0.6) * mix(0.25, 1.0, open_), 0.0, 1.5) * (1.0 - mud);
 	float foam = smoothstep(0.45, 0.95, cover * (0.25 + 1.5 * mix(pattern, lace, 0.6))) * u_sea.y;
+	foam = max(foam * (1.0 - W.w), smoothstep(0.45, 1.0, W.x) * (0.28 + 0.5 * smoothstep(0.0, 0.5, W.w)) * (1.0 - smoothstep(0.72, 0.95, W.w)) * min(u_sea.y, 1.0));
 	float edge = smoothstep(-1.2, 0.8, d);
 	o_color = vec4(body, edge);
 	o_albedo = vec4(foam, clamp(crest + dot(slope, slope) * 2.0, 0.0, 1.0) * (1.0 - mud), sqrt(clamp(var * rip * rip / 0.25, 0.0, 1.0)), step(0.5, edge));

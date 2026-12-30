@@ -33,6 +33,7 @@
 #include "game_auto_playtest.h"
 #include "game_delays.h"
 #include "game_hotkeys.h"
+#include "hd2d_map.h"
 #include "icn.h"
 #include "image.h"
 #include "interface_border.h"
@@ -216,6 +217,8 @@ int32_t Interface::AdventureMap::GetDimensionDoorDestination( const int32_t from
         return { isHideInterface ? x : std::max<int32_t>( x, fheroes2::borderWidthPx ), isHideInterface ? y : std::max<int32_t>( y, fheroes2::borderWidthPx ), w, h };
     }();
 
+    const hd2d::SpellArea spellArea( from, distance );
+
     if ( isHideInterface ) {
         // There is no need to hide the radar because it will be replaced by the Dimension Door control panel
         conf.SetShowIcons( false );
@@ -226,7 +229,7 @@ int32_t Interface::AdventureMap::GetDimensionDoorDestination( const int32_t from
         redraw( REDRAW_GAMEAREA );
     }
 
-    if ( isFadingEnabled ) {
+    if ( isFadingEnabled && !spellArea.isOn() ) {
         if ( isHideInterface ) {
             InvertedShadow( display, gameAreaROI, spellROI, 5, 9 );
 
@@ -268,7 +271,7 @@ int32_t Interface::AdventureMap::GetDimensionDoorDestination( const int32_t from
             bool valid = ( dst >= 0 );
 
             if ( valid ) {
-                valid = ( spellROI & mp ) && Maps::isValidForDimensionDoor( dst, water );
+                valid = ( spellArea.isOn() ? spellArea.contains( dst ) : ( spellROI & mp ) ) && Maps::isValidForDimensionDoor( dst, water );
             }
 
             cursor.SetThemes( valid ? ( water ? static_cast<int>( Cursor::CURSOR_HERO_BOAT ) : static_cast<int>( Cursor::CURSOR_HERO_MOVE ) )
@@ -292,7 +295,9 @@ int32_t Interface::AdventureMap::GetDimensionDoorDestination( const int32_t from
             redraw( REDRAW_GAMEAREA );
 
             if ( isFadingEnabled ) {
-                InvertedShadow( display, gameAreaROI, spellROI, 5, 9 );
+                if ( !spellArea.isOn() ) {
+                    InvertedShadow( display, gameAreaROI, spellROI, 5, 9 );
+                }
 
                 if ( isHideInterface ) {
                     drawControlPanel();

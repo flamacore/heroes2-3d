@@ -15,7 +15,7 @@ uniform int layer;
 uniform int rim;
 uniform bool hdStack;
 uniform vec2 hub;
-uniform float blade;
+uniform vec4 sails; // a windmill's: how they stand in both pictures (clockwise), and how they should
 uniform float phase; // zero for motion estimation
 
 vec4 pixel(int i, vec2 p) {
@@ -119,19 +119,18 @@ void main() {
 	if (rim == -2) {
         // Trace both endpoints around the axle. Do not rotate the masonry.
         vec2 r = p-hub;
-        float a=phase*0.19634954, b=a-0.19634954;
+        float now=mix(sails.z,sails.w,phase), a=sails.x-now, b=sails.y-now;
         vec4 u=crisp(0,hub+mat2(cos(a),sin(a),-sin(a),cos(a))*r);
         vec4 v=crisp(1,hub+mat2(cos(b),sin(b),-sin(b),cos(b))*r);
         vec4 x=pixel(0,p), y=pixel(1,p);
         // Outside the current sail sector use the endpoint whose sail is
         // farther away. This exposes the stationary tower as a blade passes.
-        float angle=blade-b;
-        vec2 axis=abs(mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*r);
+        vec2 axis=abs(mat2(cos(now),-sin(now),sin(now),cos(now))*r);
         float edge=min(axis.x,axis.y)-0.20*max(axis.x,axis.y);
-        vec2 dx=abs(mat2(cos(blade+0.19634954),-sin(blade+0.19634954),sin(blade+0.19634954),cos(blade+0.19634954))*r);
-        vec2 dy=abs(mat2(cos(blade),-sin(blade),sin(blade),cos(blade))*r);
+        vec2 dx=abs(mat2(cos(sails.x),-sin(sails.x),sin(sails.x),cos(sails.x))*r);
+        vec2 dy=abs(mat2(cos(sails.y),-sin(sails.y),sin(sails.y),cos(sails.y))*r);
         vec4 back=min(dx.x,dx.y)>min(dy.x,dy.y)?x:y;
-        c=mix(mix(u,v,phase),back,smoothstep(0.5,2.5,edge));
+        c=mix(mix(u,v,phase),back,max(smoothstep(0.5,2.5,edge),smoothstep(24.0,25.5,length(r)))); // (the sails' length)
         if (min(x.a,y.a)>0.99 && c.a<1.0) c+=(1.0-c.a)*mix(x,y,phase);
     } else if (rim < 0) {
         // Stationary structures change colour in place. Do not advect their edges.

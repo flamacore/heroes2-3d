@@ -31,17 +31,14 @@ struct Spr {
 	bool hdStack;
 	bool under;             // lies flat, below the rivers and roads
 	uint8_t fade;           // how see-through all of it is
-    bool windmill;
+    bool windmill;          // its frames are a quarter turn of its sails
     // Fixed building silhouette, in atlas coordinates. Layer plus one, zero if absent.
     uint16_t baseU, baseV, baseLayer;
+	float mx, my;           // a volcano's crater, a windmill's axle (whole picture, y up)
 };
-// the volcanoes: the crater in the whole picture (y down), its radius and that of the cloud above, how high it gets, how thick;
-// the rows above cut are painted smoke, which makes room for ours
-struct Vent { char name[13]; float x, y, r0, r1, h, thick; int cut; };
-inline constexpr Vent VENTS[] = {
-	{ "avlvol50.def", 91, 99, 11, 34, 150, 1, 84 }, { "avlvol30.def", 27, 45, 4, 16, 92, .9f, 42 }, { "zwvolc1.def", 85, 34, 4.5f, 17, 96, .9f, 29 }, // (WoG's)
-	{ "avlvol10.def", 33, 38, 6, 13, 58, .45f, 0 }, { "avlvol20.def", 40, 17, 4, 11, 54, .45f, 0 }, { "avlvol40.def", 48, 17, 6, 14, 66, .45f, 0 },
-};
+// the volcanoes, from the highest to the lowest: the crater's radius and that of the cloud above, how high it gets, how thick
+struct Vent { float r0, r1, h, thick; };
+inline constexpr Vent VENTS[] = { { 8, 30, 135, 1 }, { 5, 20, 100, .95f }, { 5, 13, 66, .6f }, { 4, 10, 56, .5f } };
 constexpr int MAX_VENTS = 16; // seen at once
 constexpr int SHAPE = 32;   // a picture's depth: SHAPE x SHAPE, row 0 the lowest; front and back of the thing, px north of its lower edge; where this column of it touches the ground
 struct Shape { uint8_t d[SHAPE * SHAPE][3]; uint16_t w, h, foot; }; // w, h: the whole picture; foot: the lowest of where it touches
@@ -134,6 +131,8 @@ struct World {              // one drawing of the map
 	int wx = 0, wy = 0, wn = 0, wm = 0; // the tiles gathered
 	std::shared_ptr<const Battle> battle; // a battle instead of the map
 	std::shared_ptr<const Town> town;     // or a town
+	float reach[4] = {};    // a spell gets only this far: the rest is dim (map px: left, top, right, bottom)
+	std::vector<std::pair<float, float>> whirls; // the middles of the whirlpools (map px)
 	bool hero = false;      // one is selected:
 	float hx = 0, hy = 0;
 	std::shared_ptr<const Tags> tags; // null: none

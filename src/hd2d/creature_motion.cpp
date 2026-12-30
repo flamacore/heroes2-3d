@@ -73,9 +73,13 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	glUniform4iv(L(program, "crop[0]"), 2, crop);
 	glUniform2i(L(program, "size"), area.w, area.h);
 	glUniform1i(L(program, "layer"), index);
-	// Hub is measured in DEF space, relative to the union crop.
-    glUniform2f(L(program,"hub"),110.f-area.x,-50.f-area.y);
-    glUniform1f(L(program,"blade"),-0.045f-b.frame*0.19634954f);
+	if (b.windmill) { // its sails in both pictures, and where they'd be if they turned evenly
+		static constexpr float SAIL[] = { -.426f, 0, .426f }, EVEN = 1.5707963f / 3;
+		auto of = [&](int f, bool even) { return even ? EVEN * (f - 1) : SAIL[f % 3]; };
+		const float next = b.frame % 3 ? 0 : 1.5707963f;
+		glUniform2f(L(program, "hub"), a.mx - area.x, -a.my - area.y);
+		glUniform4f(L(program, "sails"), of(a.frame, false), of(b.frame, false) + next, of(a.frame, true), of(b.frame, true) + next);
+	}
     glUniform1i(L(program, "rim"), b.windmill ? -2 : b.baseLayer && a.baseLayer ? -1 : b.adventure ? 0 : 3);
 	glBindTextureUnit(8, atlas);
 	glBindTextureUnit(10, flow);
@@ -123,7 +127,7 @@ void pose(const Spr& s, Inst& sprite, double stamp, double now, GLuint atlas)
 		sprite.c[0] = a.u, sprite.c[1] = a.v, sprite.c[2] = a.layer;
 		return;
 	}
-	if (step == track.steps) {
+	if (step == track.steps && !(s.windmill && step > 1)) {
 		if (track.rendered) sprite.d[3] = 1; // discard TAA history on return to the original
 		track.rendered = 0;
 		return;

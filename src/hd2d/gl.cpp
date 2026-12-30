@@ -32,6 +32,7 @@
 	X( PFNGLUNIFORM3FPROC, __glewUniform3f, "glUniform3f" ) \
 	X( PFNGLUNIFORM3IVPROC, __glewUniform3iv, "glUniform3iv" ) \
 	X( PFNGLUNIFORM4FPROC, __glewUniform4f, "glUniform4f" ) \
+	X( PFNGLUNIFORM2FVPROC, __glewUniform2fv, "glUniform2fv" ) \
 	X( PFNGLUNIFORM4FVPROC, __glewUniform4fv, "glUniform4fv" ) \
 	X( PFNGLUNIFORM4IPROC, __glewUniform4i, "glUniform4i" ) \
 	X( PFNGLUNIFORM4IVPROC, __glewUniform4iv, "glUniform4iv" ) \

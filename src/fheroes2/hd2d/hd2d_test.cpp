@@ -76,6 +76,19 @@ namespace hd
             }
             return output.str();
         }
+        if ( command == "learn" ) {
+            // The hero with the focus gets this spell, and power for it.
+            int32_t id = 0;
+            input >> id;
+            Heroes * hero = Interface::GetFocusHeroes();
+            if ( hero == nullptr ) {
+                return "no hero";
+            }
+            hero->SpellBookActivate();
+            hero->AppendSpellToBook( Spell( id ), true );
+            hero->SetSpellPoints( 900 );
+            return "ok";
+        }
         if ( command == "tile" ) {
             // What the parts of a tile are.
             fheroes2::Point position;

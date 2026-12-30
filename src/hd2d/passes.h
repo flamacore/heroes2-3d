@@ -177,6 +177,8 @@ vec3 skyAt(vec3 d)
 	return c + u_sunc * (0.28 * pow(mu, 8.0) + 0.9 * pow(mu, 300.0)) * min(u_sun.w, 1.0);
 }
 uniform int u_border;
+uniform vec4 u_reach;      // how far a spell gets (map px: left, top, right, bottom)
+uniform float u_dim;       // how dark the rest is
 // A stone surround in map coordinates, outside the playable rectangle.
 vec3 mapSurround(vec2 p, float d) {
 	vec2 uv = p / 192.;
@@ -444,6 +446,11 @@ void main()
 	smoke /= hw;
 	c = c * smoke.a + smoke.rgb;
 	hidden = max(hidden, 1.0 - smoke.a);
+	if (u_dim > 0.0) {
+		vec2 q = max(u_reach.xy - wp.xy, wp.xy - u_reach.zw);
+		float d = max(q.x, q.y);
+		c = c * (1.0 - 0.78 * u_dim * smoothstep(-1.5, 1.5, d)) + vec3(0.16, 0.34, 0.95) * u_dim * (0.75 * exp(-d * d * 0.25) + 0.13 * exp(-abs(d) * 0.09));
+	}
 
 	int dbg = int(u_light.w + 0.5);
 	if (nothing && u_sky0.w > 0.5) hidden = max(hidden, 0.75);

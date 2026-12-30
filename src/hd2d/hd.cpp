@@ -757,7 +757,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		}
 		if (s.vent && shaped && (int)i >= nd) {
 			const Vent& v = VENTS[s.vent - 1];
-			const V3 q = card_point(land, in[i], v.x, H - v.y, 0);
+			const V3 q = card_point(land, in[i], s.mx, s.my, 0);
 			clouds.push_back({ from_view(q * (1 - (v.r0 + 4) / std::max(q.z, 100.f))), q.z, (float)(s.uid * 37 % 101) * .173f, &v }); // (just before the picture)
 			if (h.lights > 0 && h.volcano_glow > 0) light(from_view(q) + V3{ 0, 12, 10 }, 60 + v.r0 * 12, V3{ 1.f, .36f, .10f } * (h.volcano_glow * (.9f + .35f * night) * (.9f + .1f * sinf(time * 7 + i))));
 		}
@@ -1042,6 +1042,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glUniform2f(L(p_sea, "u_tide"), 1 / broad, (float)fmod(tide, 3600.0));
 		glUniform3f(L(p_sea, "u_deep"), .020f, .135f, .240f), glUniform3f(L(p_sea, "u_shallow"), .07f, .29f, .36f);
 		glUniform3f(L(p_sea, "u_sunw"), sunw.x, sunw.y, sunw.z);
+		const int whirls = town || fight ? 0 : (int)std::min<size_t>(b.whirls.size(), 12); // (as many as u_whirls)
+		glUniform1i(L(p_sea, "u_nwhirls"), whirls);
+		if (whirls) glUniform2fv(L(p_sea, "u_whirls"), whirls, &b.whirls[0].first);
 		fft_waves_bind(p_sea, 9);
 		glBindVertexArray(s_vao);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1221,6 +1224,11 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	glUniform1f(L(p_light, "u_smap"), s_shadow_ok);
 	tex(p_light, 6, "u_rtsun", traced[0]), tex(p_light, 7, "u_rtgi", traced[1]), tex(p_light, 8, "u_rtrefl", traced[2]), tex(p_light, 9, "u_fog", t_fogs.tex[0]), tex(p_light, 10, "u_noise", t_noise);
 	glUniform1f(L(p_light, "u_dusk"), dusk);
+	static float reach[4], beyond;
+	const bool limit = !town && !fight && b.reach[2] > b.reach[0];
+	if (limit) memcpy(reach, b.reach, sizeof reach);
+	beyond = town || fight ? 0 : std::clamp(beyond + (limit ? dt : -dt) * 3.3f, 0.f, 1.f);
+	glUniform4fv(L(p_light, "u_reach"), 1, reach), glUniform1f(L(p_light, "u_dim"), beyond);
 	glUniform4f(L(p_light, "u_day"), day_, sky, all, share), tex(p_light, 11, "u_emit", t_scene.tex[3]), tex(p_light, 12, "u_smoke", t_smoke.tex[0]), glUniform3f(L(p_light, "u_part"), shx, shy, (float)part);
 	glUniform4f(L(p_light, "u_rt"), rt && h.rt_shadows && h.sun > 0, rt && h.rt_ao && h.ao > 0, rt ? h.rt_gi : 0.f, rt ? h.rt_reflections : 0.f);
 	glUniform4f(L(p_light, "u_light"), h.ao, h.lights, (float)(fno % 64), (float)h.debug);

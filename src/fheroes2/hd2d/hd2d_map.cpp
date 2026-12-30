@@ -3,6 +3,7 @@
 #include "hd2d_map.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <list>
@@ -48,6 +49,9 @@ namespace
     constexpr int32_t tileSize = fheroes2::tileWidthPx;
 
     std::shared_ptr<const hd::World> shownWorld;
+
+    // In tiles, see SpellArea. Empty: there is none.
+    fheroes2::Rect spellArea;
 
     // The kinds of things that the renderer knows by a number.
     constexpr uint16_t typeHero = 0x22;
@@ -410,6 +414,24 @@ namespace
         return false;
     }
 
+    // The middle of a volcano's crater or of a windmill's sails, seen from the upper left corner of its main tile, and which of the renderer's columns of
+    // smoke rises there (0: none).
+    struct Landmark
+    {
+        MP2::ObjectIcnType icn;
+        uint8_t index;
+        uint8_t vent;
+        fheroes2::Point middle;
+    };
+
+    constexpr std::array<Landmark, 7> landmarks{ { { MP2::OBJ_ICN_TYPE_OBJNLAV3, 245, 1, { 20, -35 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNLAV2, 31, 2, { 19, -18 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNLAV2, 80, 3, { 5, -15 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNLAVA, 76, 4, { 28, -4 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNGRA2, 55, 0, { 26, -15 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNSNOW, 128, 0, { 26, -15 } },
+                                                   { MP2::OBJ_ICN_TYPE_OBJNDIRT, 185, 0, { 26, -15 } } } };
+
     // Someone lives there: windows that are lit after dark.
     bool isInhabited( const int type )
     {
@@ -646,10 +668,29 @@ namespace
                 return;
             }
 
+            const Landmark * landmark = nullptr;
+            fheroes2::Point middle;
+            for ( const PlacedPart & part : object.parts ) {
+                for ( const Landmark & known : landmarks ) {
+                    if ( !part.isTop && known.icn == part.part->icnType && known.index == part.part->icnIndex ) {
+                        landmark = &known;
+                        middle = { ( part.tile.x - first.x ) * tileSize + known.middle.x, ( last.y + 1 - part.tile.y ) * tileSize - known.middle.y };
+                    }
+                }
+            }
+            // A volcano's painted smoke makes room for the renderer's.
+            const bool isVent = ( landmark != nullptr && landmark->vent > 0 && hd::cfg.volcano > 0 );
+
             // Rocks and wrecks are painted together with the water around them.
-            const auto isAtSea = [isWhirlpool = ( object.type == ( MP2::OBJ_WHIRLPOOL % MP2::OBJ_ACTION_OBJECT_TYPE ) )]( const Maps::ObjectPart & part ) {
-                return !isWhirlpool && ( part.icnType == MP2::OBJ_ICN_TYPE_OBJNWATR || part.icnType == MP2::OBJ_ICN_TYPE_OBJNWAT2 );
+            const auto isAtSea = []( const Maps::ObjectPart & part ) {
+                return part.icnType == MP2::OBJ_ICN_TYPE_OBJNWATR || part.icnType == MP2::OBJ_ICN_TYPE_OBJNWAT2;
             };
+
+            if ( object.type == MP2::OBJ_WHIRLPOOL % MP2::OBJ_ACTION_OBJECT_TYPE ) {
+                // The sea itself turns there. It takes 3 x 2 tiles.
+                _scene.whirls.push_back( { static_cast<float>( first.x + last.x + 1 ) * tileSize / 2, static_cast<float>( first.y + last.y + 1 ) * tileSize / 2 } );
+                return;
+            }
 
             const fheroes2::Size canvas{ ( last.x - first.x + 1 ) * tileSize, ( last.y - first.y + 1 ) * tileSize };
             std::vector<hd2d::Layer> layers;
@@ -659,7 +700,7 @@ namespace
             // As the game draws them: the lower ones first, then the tops.
             for ( const bool isTop : { false, true } ) {
                 for ( const PlacedPart & part : object.parts ) {
-                    if ( part.isTop != isTop ) {
+                    if ( part.isTop != isTop || ( isVent && part.frame > 0 && getPartContent( *part.part ).solid == 0 ) ) {
                         continue;
                     }
 
@@ -667,7 +708,7 @@ namespace
                     const int icn = MP2::getIcnIdFromObjectIcnType( part.part->icnType );
                     const fheroes2::Sprite & image = Assets::getImage( icn, part.part->icnIndex );
                     layers.push_back( { &image, { offset.x + image.x(), offset.y + image.y() }, false, isAtSea( *part.part ) } );
-                    if ( part.frame > 0 ) {
+                    if ( part.frame > 0 && !isVent ) {
                         const fheroes2::Sprite & moving = Assets::getImage( icn, part.part->icnIndex + part.frame );
                         layers.push_back( { &moving, { offset.x + moving.x(), offset.y + moving.y() }, false, isAtSea( *part.part ) } );
                     }
@@ -688,17 +729,22 @@ namespace
                 }
             }
 
-            const bool isFlat = ( object.type == ( MP2::OBJ_WHIRLPOOL % MP2::OBJ_ACTION_OBJECT_TYPE ) );
             const hd2d::Picture & picture = hd2d::getPicture( key, layers, canvas );
-            const int shape = hd2d::getShape( bodyKey, picture, isFlat, stands );
-            const int fx = ( isFlat ? hd::FX_FLAT : 0 ) | ( isGlowing( object.type ) ? hd::FX_GLOW : 0 ) | ( isInhabited( object.type ) ? hd::FX_LAMP : 0 );
+            const int shape = hd2d::getShape( bodyKey, picture, false, stands );
+            const int fx = ( isGlowing( object.type ) ? hd::FX_GLOW : 0 ) | ( isInhabited( object.type ) ? hd::FX_LAMP : 0 );
             const uint16_t type = ( object.type == MP2::OBJ_REEFS ) ? typeReef : static_cast<uint16_t>( typeOther + object.type );
             const uint8_t alpha = ( id >> 40 == 0 ) ? _area.getObjectAlphaValue( static_cast<uint32_t>( id ) ) : static_cast<uint8_t>( 255 );
 
             hd::Spr * sprite
                 = _put( picture, shape, static_cast<float>( first.x * tileSize ), static_cast<float>( ( last.y + 1 ) * tileSize ), fx, type,
-                        0x40000000U | ( static_cast<uint32_t>( hd2d::mix( 5, id ) ) & 0x3ffffffeU ), alpha, { isFlat, lowest, object.isAction ? 1 : 0, first.x, 0 } );
-            _animate( sprite, bodyKey, frame, frameCount );
+                        0x40000000U | ( static_cast<uint32_t>( hd2d::mix( 5, id ) ) & 0x3ffffffeU ), alpha, { false, lowest, object.isAction ? 1 : 0, first.x, 0 } );
+            if ( sprite != nullptr && landmark != nullptr ) {
+                sprite->mx = static_cast<float>( middle.x ) + 0.5F;
+                sprite->my = static_cast<float>( middle.y ) - 0.5F;
+                sprite->vent = isVent ? landmark->vent : 0;
+                sprite->windmill = ( landmark->vent == 0 && frameCount == 3 );
+            }
+            _animate( sprite, bodyKey, frame, isVent ? 0 : frameCount );
         }
 
         // Things that the game cuts into tiles: put together again. The canvas reaches two tiles beyond theirs to the left and up, one down and to the right.
@@ -882,6 +928,12 @@ namespace
         scene->rw = roi.width;
         scene->rh = roi.height;
         scene->day = static_cast<int>( world.GetDay() );
+        if ( spellArea.width > 0 ) {
+            scene->reach[0] = static_cast<float>( spellArea.x * tileSize );
+            scene->reach[1] = static_cast<float>( spellArea.y * tileSize );
+            scene->reach[2] = static_cast<float>( ( spellArea.x + spellArea.width ) * tileSize );
+            scene->reach[3] = static_cast<float>( ( spellArea.y + spellArea.height ) * tileSize );
+        }
 
         const float height = hd::land_height( ground.data->land[0], static_cast<float>( center.x ), static_cast<float>( center.y ) );
         hd::Camera camera = hd::camera_for( static_cast<float>( center.x ), static_cast<float>( center.y ), height, scene->rw, scene->rh );
@@ -949,6 +1001,27 @@ namespace hd2d
 #endif
         hd::scene_publish( std::move( scene ) );
         return true;
+    }
+
+    SpellArea::SpellArea( const int32_t tileIndex, const int32_t distance )
+    {
+        const fheroes2::Point center = Maps::GetPoint( tileIndex );
+        spellArea = { center.x - distance / 2, center.y - distance / 2, distance + 1, distance + 1 };
+    }
+
+    SpellArea::~SpellArea()
+    {
+        spellArea = {};
+    }
+
+    bool SpellArea::isOn()
+    {
+        return shownWorld && isActive() && hd::cfg.on;
+    }
+
+    bool SpellArea::contains( const int32_t tileIndex )
+    {
+        return spellArea & Maps::GetPoint( tileIndex );
     }
 
     void showMapAgain()
