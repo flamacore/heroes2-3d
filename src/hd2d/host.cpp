@@ -1,4 +1,4 @@
-// The engine's side of the renderer: its window, its picture, its events (hd2d_api.h). All of it is called by the game's thread.
+// The engine's side of the renderer: its window, its picture, its events (src/engine/hd2d_api.h). All of it is called by the game's thread.
 #include "gfx.h"
 #include "hd2d_api.h"
 #include "host.h"

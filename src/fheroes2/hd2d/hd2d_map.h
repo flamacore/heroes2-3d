@@ -1,4 +1,4 @@
-// The adventure map in 3D (see src/hd2d/hd2d_api.h). Without the renderer nothing of it is there.
+// The adventure map in 3D (see src/engine/hd2d_api.h). Without the renderer nothing of it is there.
 #pragma once
 
 #include <cstdint>

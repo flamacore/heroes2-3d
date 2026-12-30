@@ -96,6 +96,7 @@ target_include_directories(
 	game
 	gui
 	h2d
+	hd2d
 	heroes
 	image
 	kingdom

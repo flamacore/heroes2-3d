@@ -40,7 +40,7 @@ def start(env={}):
     fetch(REPO+r'\files\data\resurrection.h2d',RUN+r'\files\data')
     env=dict(env); size=env.pop('SIZE','1280x720'); keep=env.pop('KEEP',''); cfg=env.pop('CFG','') # CFG: more lines for fheroes2.cfg, split by |
     os.makedirs(OWN,exist_ok=True); open(OWN+r'\fheroes2.cfg','w').write(CFG%size+cfg.replace('|','\n')+'\n')
-    if not keep: open(OWN+r'\heroes2-3d.ini','w').write('fps_limit=60\n')
+    if not keep: open(OWN+r'\heroes2-3d.ini','w').write('fps_limit=30\n')
     e=dict(os.environ,HD2D_TEST=NAME,SDL_AUDIODRIVER='dummy',APPDATA=RUN,FHEROES2_DATA=DATA,**env); e['__COMPAT_LAYER']='RunAsInvoker'; e.pop('HOME',None) # (it goes before APPDATA)
     s=SI(cb=C.sizeof(SI),desk='winsta0\\h2hd'); p=PI()
     if not k.CreateProcessW(RUN+r'\fheroes2.exe',None,None,None,False,0x400|0x8|0x200|0x4000,C.create_unicode_buffer('\0'.join('%s=%s'%i for i in sorted(e.items()))+'\0\0'),RUN,C.byref(s),C.byref(p)): raise SystemExit('not started: %d'%C.get_last_error())
