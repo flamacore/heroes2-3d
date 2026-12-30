@@ -441,7 +441,7 @@ namespace
     void ApplyRawPalette( const fheroes2::Image & in, int32_t inX, int32_t inY, fheroes2::Image & out, int32_t outX, int32_t outY, int32_t width, int32_t height,
                           const uint8_t * palette )
     {
-        if ( &out == hd2d::recordedImage ) {
+        if ( hd2d::isRecorded( out ) ) {
             hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, false, 255, palette );
         }
 
@@ -987,7 +987,7 @@ namespace fheroes2
             return;
         }
 
-        if ( &out == hd2d::recordedImage ) {
+        if ( hd2d::isRecorded( out ) ) {
             hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, flip, alphaValue, nullptr );
         }
 
@@ -1246,7 +1246,7 @@ namespace fheroes2
             return;
         }
 
-        if ( &out == hd2d::recordedImage ) {
+        if ( hd2d::isRecorded( out ) ) {
             hd2d::recordDrawing( in, inX, inY, outX, outY, width, height, flip, 255, nullptr );
         }
 
@@ -2022,7 +2022,7 @@ namespace fheroes2
             return;
         }
 
-        if ( &image == hd2d::recordedImage ) {
+        if ( hd2d::isRecorded( image ) ) {
             hd2d::recordLine( start, end, value, roi );
         }
 
