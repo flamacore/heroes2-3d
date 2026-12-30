@@ -106,7 +106,7 @@ static void labels(const World& f, int w, int h)
 	for (const Label& l : f.battle->labels) {
 		float u, v, far_;
 		if (!camera_project(c, l.x, l.y, 0, u, v, far_)) continue;
-		const float size = s_text ? roundf(std::clamp(17.f * h / 996 * c.dist / far_, 13.f, 64.f)) : std::clamp(15.f * h / 996 * c.dist / far_, 11.f, 60.f);
+		const float size = s_text ? roundf(std::clamp(20.f * h / 996 * c.dist / far_, 13.f, 64.f)) : std::clamp(20.f * h / 996 * c.dist / far_, 11.f, 60.f);
 		const float X = floorf(u * w), Y = floorf(v * h);
 		char t[16];
 		sprintf_s(t, "%d", l.n);

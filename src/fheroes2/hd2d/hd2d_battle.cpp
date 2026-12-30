@@ -316,8 +316,8 @@ namespace
         else if ( cut.img.emit > static_cast<float>( cut.img.w ) * cut.img.h * ( kind == hd::K_SOFT ? 0.03F : 0.10F ) ) {
             s.fx |= hd::FX_GLOW;
         }
-        else if ( kind == hd::K_SOFT && cut.fire > 0.5F ) {
-            // Fire spells are red all over.
+        else if ( kind == hd::K_SOFT && cut.fire > 0.5F && battle->part.thing != hd2d::BattleThing::MISSILE ) {
+            // Fire spells are red all over. (So is the wood of an arrow.)
             s.fx |= hd::FX_GLOW;
             s.emit = static_cast<float>( cut.img.w ) * cut.img.h * 0.4F;
             s.glow = 0x2868FF;
@@ -853,6 +853,11 @@ namespace
         }
 
         s->fade = static_cast<uint8_t>( 255 - alpha );
+        if ( unit.GetID() != Monster::PHOENIX && unit.GetID() != Monster::FIRE_ELEMENT ) {
+            // The others are only painted in bright colours.
+            s->fx &= static_cast<uint8_t>( ~hd::FX_GLOW );
+            s->emit = 0;
+        }
         if ( isBody ) {
             return;
         }

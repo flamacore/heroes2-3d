@@ -38,8 +38,8 @@ def start(env={}):
     for f in glob.glob(REPO+r'\build\x64\Release-SDL2\*.dll'): fetch(f,RUN)
     for f in ('h3rt.exe','h3rt_nvngx.dll_forwarder.dll'): fetch(HELPER+'\\'+f,RUN)
     fetch(REPO+r'\files\data\resurrection.h2d',RUN+r'\files\data')
-    env=dict(env); size=env.pop('SIZE','1280x720'); keep=env.pop('KEEP','')
-    os.makedirs(OWN,exist_ok=True); open(OWN+r'\fheroes2.cfg','w').write(CFG%size)
+    env=dict(env); size=env.pop('SIZE','1280x720'); keep=env.pop('KEEP',''); cfg=env.pop('CFG','') # CFG: more lines for fheroes2.cfg, split by |
+    os.makedirs(OWN,exist_ok=True); open(OWN+r'\fheroes2.cfg','w').write(CFG%size+cfg.replace('|','\n')+'\n')
     if not keep: open(OWN+r'\heroes2-3d.ini','w').write('fps_limit=60\n')
     e=dict(os.environ,HD2D_TEST=NAME,SDL_AUDIODRIVER='dummy',APPDATA=RUN,FHEROES2_DATA=DATA,**env); e['__COMPAT_LAYER']='RunAsInvoker'; e.pop('HOME',None) # (it goes before APPDATA)
     s=SI(cb=C.sizeof(SI),desk='winsta0\\h2hd'); p=PI()
