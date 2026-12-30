@@ -22,8 +22,8 @@ Windows may say that it protected your PC, because I don't pay for a certificate
 [Microsoft's Visual C++ package](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 GitHub also makes a [newest build](https://github.com/flamacore/heroes2-3d/releases/tag/newest) after every change, which nobody has tested. The other builds on the
-[releases page](https://github.com/flamacore/heroes2-3d/releases) are fheroes2's own for Linux, Mac, Android and more. They have no 3D, only the one for
-Windows x64 does, without ray tracing.
+[releases page](https://github.com/flamacore/heroes2-3d/releases) are fheroes2's own for Linux, Mac, Android and more. Of those, only the one for
+Windows x64 has the 3D picture, and it lacks ray tracing.
 
 **DLSS and FSR** are optional. Press **Ctrl+O** in the game and click the button at the top; it gets the files from NVIDIA or AMD.
 
