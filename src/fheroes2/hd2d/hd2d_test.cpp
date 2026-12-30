@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -39,6 +40,7 @@
 #include "screen.h"
 #include "settings.h"
 #include "spell.h"
+#include "ui_language.h"
 #include "world.h"
 
 namespace hd
@@ -320,7 +322,8 @@ namespace hd2d
         }
 
         Maps::FileInfo info;
-        if ( !info.readMP2Map( name, false ) ) {
+        const bool isOwnFormat = std::strstr( name, ".fh2m" ) != nullptr;
+        if ( !( isOwnFormat ? info.readResurrectionMap( name, false, fheroes2::getCurrentLanguage() ) : info.readMP2Map( name, false ) ) ) {
             hd::logf( "test: can't read the map %s", name );
             return false;
         }
@@ -330,7 +333,7 @@ namespace hd2d
         conf.GetPlayers().Init( info );
         conf.setCurrentMapInfo( info );
         conf.GetPlayers().SetStartGame();
-        const bool isLoaded = world.LoadMapMP2( info.filename, info.version == GameVersion::SUCCESSION_WARS );
+        const bool isLoaded = isOwnFormat ? world.loadResurrectionMap( info.filename ) : world.LoadMapMP2( info.filename, info.version == GameVersion::SUCCESSION_WARS );
         if ( const char * what = std::getenv( "HD2D_BATTLE" ); isLoaded && what != nullptr ) {
             conf.SetCurrentColor( Color::GetFirst( Players::HumanColors() ) );
             startTestBattle( what );
