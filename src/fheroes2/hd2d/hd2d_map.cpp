@@ -970,9 +970,9 @@ namespace
 
 namespace hd2d
 {
-    bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags )
+    bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags, const bool isEditor )
     {
-        if ( !isActive() || !hd::cfg.on || &output != &fheroes2::Display::instance() || ( flags & Interface::LEVEL_TOWNS ) != 0 ) {
+        if ( isEditor || !isActive() || !hd::cfg.on || &output != &fheroes2::Display::instance() || ( flags & Interface::LEVEL_TOWNS ) != 0 ) {
             shownWorld.reset();
             return false;
         }

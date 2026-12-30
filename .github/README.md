@@ -35,7 +35,7 @@ shoot at it. Towns fill the whole screen, and late in the week it gets dark and 
 
 | <img src="media/town.webp" width="400" alt="A Knight's town in the evening, with lit windows"> | <img src="media/siege.webp" width="400" alt="A siege: an army before the walls and towers of a castle"> |
 |:---:|:---:|
-| <img src="media/battle.webp" width="400" alt="A battle between trees and rocks, a phoenix lights the ground"> | <img src="media/coast.webp" width="400" alt="A castle on an island, with the sea around it"> |
+| <img src="media/battle.webp" width="400" alt="A battle on volcanic ground, a phoenix lights what stands around it"> | <img src="media/coast.webp" width="400" alt="A castle on an island, with the sea around it"> |
 
 You can change nearly all of it while you play. **Ctrl+O** opens the settings: pick one of five presets, or set the sun, the water, the smoke and the camera yourself.
 

@@ -1,10 +1,10 @@
-"""The zip for players: python tools/hd2d/pack.py VERSION [FOLDER of h3rt.exe] -> dist/heroes2-3d.zip
+"""The zip for players: python tools/hd2d/pack.py VERSION [FOLDER of h3rt.exe] -> build/heroes2-3d.zip
 Build fheroes2-vs2019.vcxproj (Release-SDL2, x64) first. The files are those of upstream's zip (.github/workflows/msvc.yml), and h3rt.exe
 (ray tracing, DLSS, FSR) of github.com/flamacore/heroes3-hd2d. Never a file of the game, of NVIDIA or AMD."""
 import glob, os, re, struct, subprocess, sys, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VERSION, HELPER = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else r'G:\Heroes3-HD\helper\bin'
-OUT = os.path.join(ROOT, 'dist', 'heroes2-3d.zip')
+OUT = os.path.join(ROOT, 'build', 'heroes2-3d.zip')
 BUILD = 'build/x64/Release-SDL2/'
 ICONV = r'C:\Program Files\Git\usr\bin\iconv.exe'
 os.chdir(ROOT)
@@ -60,7 +60,7 @@ files.update({'files/lang/' + os.path.basename(f): f for f in glob.glob('build/l
 files.update({f'licenses/{n}.txt': f for n, f in (('imgui', 'src/thirdparty/imgui/LICENSE.txt'), ('glew', 'src/thirdparty/GL/LICENSE.txt'), ('stb', 'src/thirdparty/stb/LICENSE.txt'), ('h3rt', HELPER + '/../LICENSE'))})
 bad = [n for n in files if re.search(r'nvngx_dlss|amd_fidelityfx|\.(agg|mp2|mx2|pdb)$', n, re.I)]
 assert not bad, bad
-os.makedirs('dist', exist_ok=True)
+os.makedirs('build', exist_ok=True)
 with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for n, f in sorted(files.items()):
         b = open(f, 'rb').read()

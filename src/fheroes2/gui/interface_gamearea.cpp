@@ -409,7 +409,7 @@ void Interface::GameArea::DrawTile( fheroes2::Image & dst, const fheroes2::Image
 
 void Interface::GameArea::Redraw( fheroes2::Image & dst, int flag, bool isPuzzleDraw ) const
 {
-    if ( !isPuzzleDraw && !_interface.isEditor() && hd2d::drawMap( *this, dst, flag ) ) {
+    if ( !isPuzzleDraw && hd2d::drawMap( *this, dst, flag, _interface.isEditor() ) ) {
         updateObjectAnimationInfo();
         return;
     }

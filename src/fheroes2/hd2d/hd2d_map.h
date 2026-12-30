@@ -20,7 +20,7 @@ namespace hd2d
 {
 #ifdef HD2D
     // Hands over what is in sight and leaves room for it in the picture. False: the map is to be drawn as always.
-    bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags );
+    bool drawMap( const Interface::GameArea & area, fheroes2::Image & output, const int flags, const bool isEditor );
 
     // The tile under a point of the screen, -1: none. Nothing: ask the flat map.
     std::optional<int32_t> getTileAt( const fheroes2::Rect & roi, const fheroes2::Point & point );
@@ -42,7 +42,7 @@ namespace hd2d
         static bool contains( const int32_t tileIndex );
     };
 #else
-    inline bool drawMap( const Interface::GameArea & /* area */, fheroes2::Image & /* output */, const int /* flags */ )
+    inline bool drawMap( const Interface::GameArea & /* area */, fheroes2::Image & /* output */, const int /* flags */, const bool /* isEditor */ )
     {
         return false;
     }
