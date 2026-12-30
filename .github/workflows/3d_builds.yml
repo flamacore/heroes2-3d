@@ -1,0 +1,51 @@
+# After every push: the zip for players, and fheroes2's own builds for all systems (without 3D, except those for Windows x64). All of them are
+# prereleases that the next push replaces. The weekly merge of upstream (3d_upstream.yml) is such a push, too.
+name: Builds
+on:
+  push:
+    branches: [ 3d ]
+    paths-ignore: [ '**.md', '.github/media/**' ]
+concurrency:
+  group: builds
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  heroes2-3d:
+    name: Heroes2 3D
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - uses: actions/checkout@v7
+    - run: script/windows/install_packages.bat
+    - uses: microsoft/setup-msbuild@v3
+    - name: Build
+      run: MSBuild.exe fheroes2-vs2019.vcxproj -property:Platform=x64 -property:Configuration=Release-SDL2 -maxCpuCount
+    - name: Pack (the ray tracing helper comes from the last release)
+      run: |
+        gh release download --pattern heroes2-3d.zip --dir last
+        7z.exe x -olast last/heroes2-3d.zip h3rt.exe h3rt_nvngx.dll_forwarder.dll licenses/h3rt.txt
+        mkdir -p helper/bin
+        mv last/h3rt* helper/bin
+        mv last/licenses/h3rt.txt helper/LICENSE
+        python tools/hd2d/pack.py "$(date +%F) ${GITHUB_SHA::8}" helper/bin
+    - name: Release
+      run: |
+        gh release view newest > /dev/null 2>&1 || gh release create newest --prerelease --target 3d --title "Newest build" \
+          --notes "Built by GitHub after every change, and not tested by hand. If you want the version I played with, take the latest release."
+        gh release upload newest build/heroes2-3d.zip --clobber
+  msvc:
+    name: MSVC
+    uses: ./.github/workflows/msvc.yml
+  make:
+    name: Make
+    uses: ./.github/workflows/make.yml
+  android:
+    name: Android
+    uses: ./.github/workflows/android.yml

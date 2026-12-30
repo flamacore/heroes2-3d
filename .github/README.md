@@ -21,6 +21,9 @@ This is my own fan project. They didn't make it and don't endorse it, so please 
 Windows may say that it protected your PC, because I don't pay for a certificate to sign the file. Click *More info*, then *Run anyway*. If a DLL is missing, install
 [Microsoft's Visual C++ package](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
+GitHub also makes a [newest build](https://github.com/flamacore/heroes2-3d/releases/tag/newest) after every change, which nobody has tested. The other builds on the
+[releases page](https://github.com/flamacore/heroes2-3d/releases) are fheroes2's own for Linux, Mac, Android and more. They have no 3D.
+
 **DLSS and FSR** are optional. Press **Ctrl+O** in the game and click the button at the top; it gets the files from NVIDIA or AMD.
 
 ## What it looks like
