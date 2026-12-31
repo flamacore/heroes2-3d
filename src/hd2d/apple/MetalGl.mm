@@ -1128,6 +1128,13 @@ void * metal_function(const char * name)
 	return it == functions.end() ? nullptr : it->second;
 }
 
+void metal_vsync(bool on)
+{
+#if !TARGET_OS_IPHONE
+	metal::s_layer.displaySyncEnabled = on;
+#endif
+}
+
 // Of the runtime: what Metal releases later goes with the next picture. The renderer's thread has nothing that does that
 extern "C" void * objc_autoreleasePoolPush();
 extern "C" void objc_autoreleasePoolPop(void *);

@@ -53,43 +53,6 @@ jobs:
   ios:
     name: iPhone
     uses: ./.github/workflows/3d_ios.yml
-  mac-app: # with all libraries inside (upstream's zip for the Mac needs MacPorts). Sometimes GitHub has no free Mac with an Apple chip
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - { chip: apple, os: macos-15 }
-        - { chip: intel, os: macos-15-intel }
-    name: Mac app (${{ matrix.chip }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-    - uses: actions/checkout@v7
-    - uses: melusina-org/setup-macports@v1
-    - run: sudo port install -N libsdl2 libsdl2_mixer gettext dylibbundler
-    - name: Build
-      run: make -j "$(sysctl -n hw.logicalcpu)" FHEROES2_MACOS_APP_BUNDLE=ON
-    - name: Pack
-      run: |
-        codesign --force --sign - fheroes2.app/Contents/libs/*.dylib
-        codesign --force --sign - fheroes2.app
-        mkdir -p heroes2-3d/licenses
-        mv fheroes2.app "heroes2-3d/Heroes2 3D.app"
-        cp LICENSE LICENSE-ART changelog.txt script/homm2/extract_homm2_resources.sh script/homm2/extract_homm2_resources_for_app_bundle.sh script/demo/*.sh heroes2-3d
-        chmod +x heroes2-3d/*.sh
-        for l in imgui stb; do cp src/thirdparty/$l/LICENSE.txt heroes2-3d/licenses/$l.txt; done
-        ditto -c -k heroes2-3d heroes2-3d-mac-${{ matrix.chip }}.zip
-    - name: Does it start as at a player's, without the libraries of this computer?
-      run: |
-        export HOME="$PWD/check"
-        ditto -x -k heroes2-3d-mac-${{ matrix.chip }}.zip check
-        check/download_demo_version_for_app_bundle.sh
-        sudo mv /opt/local /opt/local_away
-        otool -L "check/Heroes2 3D.app/Contents/MacOS/fheroes2"
-        SDL_AUDIODRIVER=dummy perl -e 'alarm 20; exec @ARGV' "check/Heroes2 3D.app/Contents/MacOS/fheroes2" || r=$?
-        cat check/Library/Preferences/fheroes2/heroes2-3d.log
-        [ "$r" = 142 ] # it ran until the alarm
-    - run: gh release upload newest heroes2-3d-mac-${{ matrix.chip }}.zip --clobber
+  mac:
+    name: Mac
+    uses: ./.github/workflows/3d_mac.yml

@@ -25,13 +25,18 @@ add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,Clang,GNU>:${GNU_CXX
 add_compile_options("$<$<OR:$<COMPILE_LANG_AND_ID:C,MSVC>,$<COMPILE_LANG_AND_ID:CXX,MSVC>>:${MSVC_CC_WARN_OPTS}>")
 
 # The 3D renderer
-option(ENABLE_3D "Build the 3D renderer (needs OpenGL 4.1 or OpenGL ES 3.2)" ON)
+option(ENABLE_3D "Build the 3D renderer (needs OpenGL 4.1, OpenGL ES 3.2 or Metal)" ON)
 if(ENABLE_3D)
 	file(GLOB HD2D_SOURCES CONFIGURE_DEPENDS ../hd2d/*.cpp ../thirdparty/imgui/*.cpp)
 	set_source_files_properties(${HD2D_SOURCES} PROPERTIES
 		COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>"
 		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty;${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/khronos;${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/imgui"
 		)
+	if(APPLE)
+		set_source_files_properties(../hd2d/apple/MetalGl.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+		set_source_files_properties(../hd2d/apple/MetalShader.cpp PROPERTIES COMPILE_OPTIONS "-w")
+		list(APPEND HD2D_SOURCES ../hd2d/apple/MetalGl.mm ../hd2d/apple/MetalShader.cpp)
+	endif(APPLE)
 endif(ENABLE_3D)
 
 add_library(engine STATIC ${LIBENGINE_SOURCES} ${HD2D_SOURCES})
@@ -42,6 +47,9 @@ if(ENABLE_3D)
 	if(WIN32)
 		target_link_libraries(engine opengl32 gdi32 user32 winmm ole32)
 	endif(WIN32)
+	if(APPLE)
+		target_link_libraries(engine "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+	endif(APPLE)
 endif(ENABLE_3D)
 
 target_compile_definitions(

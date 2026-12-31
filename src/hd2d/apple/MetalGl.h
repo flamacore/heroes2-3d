@@ -17,4 +17,6 @@ bool metal_start(void * layer);
 void * metal_function(const char * name);
 /// Shows what glBlitFramebuffer() brought to framebuffer 0
 void metal_present();
+/// Whether that waits for the screen. An iPhone always does
+void metal_vsync(bool on);
 }

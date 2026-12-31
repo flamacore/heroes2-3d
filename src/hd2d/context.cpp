@@ -1,15 +1,12 @@
 // OpenGL in the game's window, for the renderer's thread: Windows' own (SDL makes one only for a window that was made for
-// it, and then its flat picture couldn't take over any more), SDL's everywhere else, Apple's Metal on an iPhone.
+// it, and then its flat picture couldn't take over any more), SDL's everywhere else, Metal on a Mac and an iPhone.
 #include "gfx.h"
 #include <SDL.h>
 #ifdef _WIN32
 #include "win.h"
 #include <SDL_syswm.h>
 #endif
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-#if defined(__APPLE__) && (TARGET_OS_IPHONE || defined(HD2D_METAL)) // (HD2D_METAL: a Mac the same way, to test it)
+#ifdef __APPLE__ // (a Mac has OpenGL as well, but an old one, and without a graphics card it takes a minute for a picture)
 #include "apple/MetalGl.h"
 #include <SDL_metal.h>
 #define HD_METAL
@@ -93,13 +90,13 @@ bool context_shown() { return !(SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MINIM
 
 #ifdef HD_METAL
 static SDL_MetalView s_view;
-uint32_t context_flags() { return SDL_WINDOW_METAL; }
+uint32_t context_flags() { return SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI; } // (all pixels of a Retina screen)
 bool context_prepare() { return (s_view || (s_view = SDL_Metal_CreateView(g_window))) && metal_start(SDL_Metal_GetLayer(s_view)); } // (the view and its layer: only on this thread)
 bool context_create() { return gl_init(metal_function); }
 void context_drop() {}
 void context_end() { SDL_Metal_DestroyView(s_view), s_view = nullptr; }
 void context_swap() { metal_present(); }
-void context_vsync(int) {}
+void context_vsync(int on) { metal_vsync(on); }
 void context_size(int& w, int& h) { SDL_Metal_GetDrawableSize(g_window, &w, &h); }
 void context_pause(bool) { glFinish(); }
 #else
@@ -116,8 +113,7 @@ uint32_t context_flags() // of the window that is to be made
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, es ? 3 : 4), SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, es ? 2 : 1);
 	for (SDL_GLattr c : { SDL_GL_RED_SIZE, SDL_GL_GREEN_SIZE, SDL_GL_BLUE_SIZE }) SDL_GL_SetAttribute(c, 8);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0), SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-	SDL_SetHint("SDL_MAC_OPENGL_ASYNC_DISPATCH", "1"); // (the name is in SDL since 2.24; or macOS waits for the game's thread while that waits for ours)
-	return SDL_WINDOW_OPENGL;
+	return SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI;
 }
 bool context_prepare() // (macOS makes one only on the game's thread)
 {

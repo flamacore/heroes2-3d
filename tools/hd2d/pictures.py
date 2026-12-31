@@ -49,11 +49,12 @@ def scene(name):
         for c in commands:
             ask(talk, c)
         time.sleep(4)
+        size = ask(talk, 'win')
         said = ask(talk, 'hd ' + picture)
         if mac: # what the window shows, if the system lets us see it
             subprocess.run(['screencapture', '-x', f'{out}/{name}_screen.png'])
         data = open(picture, 'rb').read()[54:]
-        return f'brightness {sum(data[::97]) / len(data[::97]):.0f}, {said[:120]}'
+        return f'brightness {sum(data[::97]) / len(data[::97]):.0f}, {size}, {said[:120]}'
     except (OSError, ZeroDivisionError) as e:
         return f'no picture: {e!r} ({p.poll()})'
     finally:

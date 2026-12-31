@@ -1,34 +1,74 @@
-# Does the 3D picture look right on a Mac, with OpenGL and with Metal (as on an iPhone)? Uses the free demo of the game; the pictures are in the
-# run's artifacts. Started by hand: Actions > Mac pictures > Run workflow.
-name: Mac pictures
+# The app for Macs with all libraries inside (upstream's zip needs MacPorts), after every push. Sometimes GitHub has no free Mac with an Apple chip.
+# Started by hand (Actions > Mac > Run workflow) it also takes pictures of the game with the free demo: they are in the run's artifacts.
+name: Mac
 on:
+  workflow_call:
   workflow_dispatch:
-    inputs:
-      os: { description: "The kind of machine (if one is not available)", default: macos-latest }
 permissions:
-  contents: read
+  contents: write
 jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { chip: apple, os: macos-15 }
+        - { chip: intel, os: macos-15-intel }
+    name: App (${{ matrix.chip }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ZIP: heroes2-3d-mac-${{ matrix.chip }}.zip
+    steps:
+    - uses: actions/checkout@v7
+    - uses: melusina-org/setup-macports@v1
+    - run: sudo port install -N libsdl2 libsdl2_mixer gettext dylibbundler
+    - name: Build
+      run: make -j "$(sysctl -n hw.logicalcpu)" FHEROES2_MACOS_APP_BUNDLE=ON
+    - name: Pack
+      run: |
+        codesign --force --sign - fheroes2.app/Contents/libs/*.dylib
+        codesign --force --sign - fheroes2.app
+        mkdir -p heroes2-3d/licenses
+        mv fheroes2.app "heroes2-3d/Heroes2 3D.app"
+        cp LICENSE LICENSE-ART changelog.txt script/homm2/extract_homm2_resources.sh script/homm2/extract_homm2_resources_for_app_bundle.sh script/demo/*.sh heroes2-3d
+        chmod +x heroes2-3d/*.sh
+        for l in imgui stb; do cp src/thirdparty/$l/LICENSE.txt heroes2-3d/licenses/$l.txt; done
+        ditto -c -k heroes2-3d "$ZIP"
+    - name: Does it start as at a player's, without the libraries of this computer?
+      run: |
+        export HOME="$PWD/check"
+        ditto -x -k "$ZIP" check
+        mkdir -p check/Library/Preferences "check/Library/Application Support"
+        check/download_demo_version_for_app_bundle.sh > /dev/null 2>&1
+        sudo mv /opt/local /opt/local_away
+        otool -L "check/Heroes2 3D.app/Contents/MacOS/fheroes2"
+        SDL_AUDIODRIVER=dummy perl -e 'alarm 30; exec @ARGV' "check/Heroes2 3D.app/Contents/MacOS/fheroes2" || r=$?
+        echo "ended with $r"
+        cat check/Library/Preferences/fheroes2/heroes2-3d.log
+        grep "with Metal" check/Library/Preferences/fheroes2/heroes2-3d.log
+        [ "$r" = 142 ] # it ran until the alarm
+    - run: gh release upload newest "$ZIP" --clobber
   pictures:
-    runs-on: ${{ inputs.os }}
+    if: github.event_name == 'workflow_dispatch'
+    name: Pictures
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
     - uses: actions/checkout@v7
     - uses: melusina-org/setup-macports@v1
     - run: sudo port install -N libsdl2 libsdl2_mixer gettext
-    - run: bash script/demo/download_demo_version.sh .
-    - name: Build
-      run: |
-        make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1
-        mv fheroes2 gl
-        rm -f src/dist/engine/hd2d_context.o src/dist/engine/libengine.a
-        make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1 HD2D_METAL=1
-    - name: OpenGL
-      run: python3 tools/hd2d/pictures.py ./gl . pictures/opengl
-    - name: Metal
-      if: always()
-      run: python3 tools/hd2d/pictures.py ./fheroes2 . pictures/metal
+    - run: bash script/demo/download_demo_version.sh . > /dev/null 2>&1
+    - run: make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1
+    - run: python3 tools/hd2d/pictures.py ./fheroes2 . pictures
     - uses: actions/upload-artifact@v7
       if: always()
       with:
         name: mac-pictures
         path: pictures
+    - name: Does CMake build it as well?
+      run: |
+        cmake -B cm -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/local
+        cmake --build cm -j "$(sysctl -n hw.logicalcpu)"
