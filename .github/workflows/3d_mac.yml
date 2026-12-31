@@ -1,12 +1,15 @@
 # Does the 3D picture look right on a Mac, with OpenGL and with Metal (as on an iPhone)? Uses the free demo of the game; the pictures are in the
 # run's artifacts. Started by hand: Actions > Mac pictures > Run workflow.
 name: Mac pictures
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      os: { description: "The kind of machine (if one is not available)", default: macos-latest }
 permissions:
   contents: read
 jobs:
   pictures:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 45
     steps:
     - uses: actions/checkout@v7
