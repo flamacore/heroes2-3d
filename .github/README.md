@@ -107,6 +107,6 @@ You need your own copy of the game or its demo. No files of the game are in this
 team or anyone named above. _Heroes of Might and Magic_ is a trademark of Ubisoft Entertainment; NVIDIA, DLSS and RTX are trademarks of NVIDIA Corporation. The source code is under the
 [GNU General Public License v2](../LICENSE), as fheroes2 is; `h3rt.exe` in the download is a program of its own, under the [MIT licence](https://github.com/flamacore/heroes3-hd2d/blob/main/helper/LICENSE).
 
-My other old games: [Heroes III](https://github.com/flamacore/heroes3-hd2d), [Heroes IV](https://github.com/flamacore/heroes4-hd2d), [Median XL](https://github.com/flamacore/d2gl-mxl-hd),
+My other old games: [Heroes III](https://github.com/flamacore/heroes3-hd2d), [Median XL](https://github.com/flamacore/d2gl-mxl-hd),
 [Red Alert 2](https://github.com/flamacore/redalert2-recomp-hd), [Cossacks](https://github.com/flamacore/cossacks-hd), [Populous: The Beginning](https://github.com/flamacore/poptb-hd),
 [Unreal Tournament](https://github.com/flamacore/ut-rtx), [Space Cadet](https://github.com/flamacore/space-cadet-hd) and [Theme Park World](https://github.com/flamacore/tpw-rtx).
