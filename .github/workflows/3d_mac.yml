@@ -42,14 +42,14 @@ jobs:
         export HOME="$PWD/check"
         ditto -x -k "$ZIP" check
         mkdir -p check/Library/Preferences "check/Library/Application Support"
-        check/download_demo_version_for_app_bundle.sh > /dev/null 2>&1
+        for i in 1 2 3; do check/download_demo_version_for_app_bundle.sh > /dev/null 2>&1 && break; sleep 20; done
         sudo mv /opt/local /opt/local_away
         otool -L "check/Heroes2 3D.app/Contents/MacOS/fheroes2"
-        SDL_AUDIODRIVER=dummy perl -e 'alarm 30; exec @ARGV' "check/Heroes2 3D.app/Contents/MacOS/fheroes2" || r=$?
-        echo "ended with $r"
+        SDL_AUDIODRIVER=dummy "check/Heroes2 3D.app/Contents/MacOS/fheroes2" & p=$!
+        sleep 30
         cat check/Library/Preferences/fheroes2/heroes2-3d.log
         grep "with Metal" check/Library/Preferences/fheroes2/heroes2-3d.log
-        [ "$r" = 142 ] # it ran until the alarm
+        kill -9 $p # (fails if it has ended by itself)
     - run: gh release upload newest "$ZIP" --clobber
   pictures:
     if: github.event_name == 'workflow_dispatch'
@@ -60,7 +60,7 @@ jobs:
     - uses: actions/checkout@v7
     - uses: melusina-org/setup-macports@v1
     - run: sudo port install -N libsdl2 libsdl2_mixer gettext
-    - run: bash script/demo/download_demo_version.sh . > /dev/null 2>&1
+    - run: for i in 1 2 3; do bash script/demo/download_demo_version.sh . > /dev/null 2>&1 && break; sleep 20; done
     - run: make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1
     - run: python3 tools/hd2d/pictures.py ./fheroes2 . pictures
     - uses: actions/upload-artifact@v7
