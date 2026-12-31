@@ -44,16 +44,17 @@ namespace hd2d
     void setPointerUpdater( void ( *updater )() );
     void setVSync( const bool enable );
 
-    // What is drawn on this image is told to us as well: the field of a battle.
-    extern const fheroes2::Image * recordedImage;
+    // What is drawn on this image is told to us as well: the field of a battle. The game sets all three (the tools have no battles).
+    inline const fheroes2::Image * recordedImage = nullptr;
     inline bool isRecorded( const fheroes2::Image & image )
     {
         return &image == recordedImage;
     }
 
-    void recordDrawing( const fheroes2::Image & in, const int32_t inX, const int32_t inY, const int32_t outX, const int32_t outY, const int32_t width,
-                        const int32_t height, const bool isFlipped, const uint8_t alpha, const uint8_t * palette );
-    void recordLine( const fheroes2::Point & start, const fheroes2::Point & end, const uint8_t color, const fheroes2::Rect & roi );
+    inline void ( *recordDrawing )( const fheroes2::Image & in, const int32_t inX, const int32_t inY, const int32_t outX, const int32_t outY, const int32_t width,
+                                    const int32_t height, const bool isFlipped, const uint8_t alpha, const uint8_t * palette )
+        = nullptr;
+    inline void ( *recordLine )( const fheroes2::Point & start, const fheroes2::Point & end, const uint8_t color, const fheroes2::Rect & roi ) = nullptr;
 #else
     inline bool isActive()
     {

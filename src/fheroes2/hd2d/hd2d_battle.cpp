@@ -976,10 +976,8 @@ namespace
 
 namespace hd2d
 {
-    const fheroes2::Image * recordedImage = nullptr;
-
-    void recordDrawing( const fheroes2::Image & in, const int32_t inX, const int32_t inY, const int32_t outX, const int32_t outY, const int32_t width,
-                        const int32_t height, const bool isFlipped, const uint8_t alpha, const uint8_t * palette )
+    static void noteDrawing( const fheroes2::Image & in, const int32_t inX, const int32_t inY, const int32_t outX, const int32_t outY, const int32_t width,
+                             const int32_t height, const bool isFlipped, const uint8_t alpha, const uint8_t * palette )
     {
         if ( &in == recordedImage ) {
             // All of it gets darker.
@@ -1035,7 +1033,7 @@ namespace hd2d
         ++battle->drawn;
     }
 
-    void recordLine( const fheroes2::Point & start, const fheroes2::Point & end, const uint8_t color, const fheroes2::Rect & roi )
+    static void noteLine( const fheroes2::Point & start, const fheroes2::Point & end, const uint8_t color, const fheroes2::Rect & roi )
     {
         if ( !battle->hasLines ) {
             battle->lines.resize( hd::PAINT_W, hd::PAINT_H );
@@ -1109,6 +1107,8 @@ namespace hd2d
             return false;
         }
         battle->isOn = !battle->isOn;
+        recordDrawing = noteDrawing;
+        recordLine = noteLine;
         recordedImage = battle->isOn ? battle->field.surface : nullptr;
         return true;
     }
