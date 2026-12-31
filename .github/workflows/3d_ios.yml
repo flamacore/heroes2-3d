@@ -1,0 +1,20 @@
+# As upstream's ios.yml, but for a real device, and on a kind of Mac that GitHub has more of. Shows that it compiles, more is not possible here:
+# the app has to contain the game's files and a signature.
+name: iPhone
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    name: iPhone
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v7
+    - run: ./script/ios/install_packages.sh
+    - run: xcodebuild -downloadComponent MetalToolchain # (for SDL's own shaders)
+    - run: mkdir anim data music
+    - working-directory: ios
+      run: xcodebuild -project fheroes2.xcodeproj -scheme fheroes2 -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet build

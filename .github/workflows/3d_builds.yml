@@ -50,16 +50,9 @@ jobs:
   android:
     name: Android
     uses: ./.github/workflows/android.yml
-  ios: # as upstream's ios.yml, but for a real device, and on a Mac that GitHub has more of
+  ios:
     name: iPhone
-    runs-on: macos-26-intel
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@v7
-    - run: ./script/ios/install_packages.sh
-    - run: mkdir anim data music
-    - working-directory: ios
-      run: xcodebuild -project fheroes2.xcodeproj -scheme fheroes2 -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet build
+    uses: ./.github/workflows/3d_ios.yml
   mac-app: # with all libraries inside (upstream's zip for the Mac needs MacPorts). Sometimes GitHub has no free Mac with an Apple chip
     strategy:
       fail-fast: false
