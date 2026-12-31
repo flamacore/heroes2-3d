@@ -116,7 +116,7 @@ uint32_t context_flags() // of the window that is to be made
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, es ? 3 : 4), SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, es ? 2 : 1);
 	for (SDL_GLattr c : { SDL_GL_RED_SIZE, SDL_GL_GREEN_SIZE, SDL_GL_BLUE_SIZE }) SDL_GL_SetAttribute(c, 8);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0), SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-	SDL_SetHint(SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH, "1"); // (or macOS waits for the game's thread while that waits for ours)
+	SDL_SetHint("SDL_MAC_OPENGL_ASYNC_DISPATCH", "1"); // (the name is in SDL since 2.24; or macOS waits for the game's thread while that waits for ours)
 	return SDL_WINDOW_OPENGL;
 }
 bool context_prepare() // (macOS makes one only on the game's thread)

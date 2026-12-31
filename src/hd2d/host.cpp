@@ -91,7 +91,7 @@ static bool zoom_map(float by)
 }
 static bool on_finger(SDL_Event& e)
 {
-	constexpr float OURS = -7; // (the pressure of those that we send to ourselves)
+	static constexpr float OURS = -7; // (the pressure of those that we send to ourselves)
 	struct Finger { SDL_FingerID id; float x, y; };
 	static Finger f[2];
 	static int down;
