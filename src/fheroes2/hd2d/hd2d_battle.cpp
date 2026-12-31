@@ -53,6 +53,7 @@ namespace
     constexpr uint8_t cellReachable = 1;
     constexpr uint8_t cellUnderMouse = 2;
     constexpr uint8_t cellMarked = 4;
+    constexpr uint8_t cellMarkedByEnemy = 8;
 
     // ---------------------------------------------------------------- pictures
 
@@ -211,6 +212,7 @@ namespace
         int coverIcn{ ICN::UNKNOWN };
         uint32_t bridgeFrame{ 0 };
         const Battle::Unit * current{ nullptr };
+        uint8_t markedCell{ cellMarked };
 
         std::shared_ptr<const hd::MapData> land;
         // What stands around.
@@ -556,6 +558,20 @@ namespace
             fheroes2::Blit( ground, paint, ground.x(), ground.y() );
         }
 
+        const auto getColors = [&paint, &field]() {
+            if ( field.isUnderwater ) {
+                fheroes2::ApplyPalette( paint, PAL::GetPalette( PAL::PaletteType::BLUISH ) );
+            }
+            std::vector<uint32_t> colors( static_cast<size_t>( hd::PAINT_W ) * hd::PAINT_H );
+            for ( size_t i = 0; i < colors.size(); ++i ) {
+                colors[i] = hd2d::colorOf( paint.image()[i], 0 );
+            }
+            return colors;
+        };
+        const fheroes2::Image bare = paint;
+        arena.bare = getColors();
+        paint = bare;
+
         // What lies on the ground. The pool gets real water.
         for ( const Battle::Cell & cell : *Battle::Arena::GetBoard() ) {
             int icn = ICN::UNKNOWN;
@@ -581,14 +597,7 @@ namespace
                                          static_cast<float>( sprite.height() ) * 0.42F } );
             }
         }
-        if ( field.isUnderwater ) {
-            fheroes2::ApplyPalette( paint, PAL::GetPalette( PAL::PaletteType::BLUISH ) );
-        }
-
-        arena.paint.resize( static_cast<size_t>( hd::PAINT_W ) * hd::PAINT_H );
-        for ( size_t i = 0; i < arena.paint.size(); ++i ) {
-            arena.paint[i] = hd2d::colorOf( paint.image()[i], 0 );
-        }
+        arena.paint = getColors();
         for ( const Piece & piece : getPieces( battle->coverIcn, false ) ) {
             const int32_t size = piece.image.width() * piece.image.height();
             hd::Mound mound{ piece.position.x, piece.position.y, piece.image.width(), piece.image.height(), std::vector<uint32_t>( static_cast<size_t>( size ), 0 ) };
@@ -980,7 +989,7 @@ namespace hd2d
 
         const BattleField & field = battle->field;
         const uint8_t cell = ( &in == field.reachable || &in == field.reachableInGrid ) ? cellReachable
-                             : &in == field.marked                                      ? cellMarked
+                             : &in == field.marked                                      ? battle->markedCell
                              : &in == field.underMouse                                  ? cellUnderMouse
                                                                                         : 0;
         if ( cell != 0 ) {
@@ -1104,7 +1113,7 @@ namespace hd2d
         return true;
     }
 
-    void startBattlePicture( const int coverIcn, const uint32_t bridgeFrame, const Battle::Unit * current )
+    void startBattlePicture( const int coverIcn, const uint32_t bridgeFrame, const Battle::Unit * current, const Battle::Unit * marked )
     {
         if ( !isBattleOn() ) {
             return;
@@ -1112,6 +1121,8 @@ namespace hd2d
         battle->coverIcn = coverIcn;
         battle->bridgeFrame = bridgeFrame;
         battle->current = current;
+        battle->markedCell
+            = ( current != nullptr && marked != nullptr && marked->GetCurrentColor() != current->GetCurrentColor() ) ? cellMarkedByEnemy : cellMarked;
         if ( battle->land == nullptr ) {
             makeLand();
         }

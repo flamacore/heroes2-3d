@@ -43,6 +43,7 @@
 #include "game_invalid_assets.h"
 #include "game_mode.h"
 #include "h2d.h"
+#include "hd2d_api.h"
 #include "icn.h"
 #include "image_palette.h"
 #include "localevent.h"
@@ -122,6 +123,7 @@ namespace
 
             // Update mouse cursor when switching between software emulation and OS mouse modes.
             cursor.registerUpdater( Cursor::Refresh );
+            hd2d::setPointerUpdater( Cursor::Refresh );
 
 #if !defined( MACOS_APP_BUNDLE )
             const fheroes2::Image & appIcon = Compression::CreateImageFromZlib( 32, 32, iconImage, sizeof( iconImage ), true );

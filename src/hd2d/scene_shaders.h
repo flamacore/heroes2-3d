@@ -81,6 +81,7 @@ void main()
 // a battlefield's ground: the game's picture inside, its own ground in random pieces outside, melted into each other
 static const char* BATTLE_FS = R"(#version 460 core
 layout(binding = 0) uniform sampler2D u_paint;
+layout(binding = 1) uniform sampler2D u_bare; // without what lies on it
 uniform vec4 u_arena; // the field's place, the kind of ground, bits: 1 a siege, 2 a ship, 4 under water
 uniform int u_special;
 uniform float u_top; // the row where the ground begins
@@ -107,7 +108,7 @@ vec3 pieces(vec2 p) // (after Heitz and Neyret: three pieces around each point, 
 		vec2 at = vec2(v[k].x + 0.5 * v[k].y, 0.866 * v[k].y) * R, h = vec2(hash(v[k]), hash(v[k] + 57.3));
 		vec2 c = mix(vec2(120.0, 210.0), vec2(siege ? 240.0 : 510.0, 350.0), h), d = p - at;
 		if (hash(v[k] + 11.1) > 0.5) d.x = -d.x;
-		vec3 t = textureLod(u_paint, clamp((c + d) / vec2(640.0, 443.0), 0.002, 0.998), 0.0).rgb;
+		vec3 t = textureLod(u_bare, clamp((c + d) / vec2(640.0, 443.0), 0.002, 0.998), 0.0).rgb;
 		float w = pow(b[k], 5.0) * (0.25 + dot(t, vec3(0.3, 0.6, 0.1)));
 		sum += t * w, all += w;
 	}
@@ -126,7 +127,7 @@ void main()
 		float h = 441.0 - top, y = abs(mod(p.y - top, 2.0 * h) - h);
 		vec2 q = vec2(p.x, top + h - y);
 		q.x = abs(fract(p.x / 1280.0 + 0.5) * 2.0 - 1.0) * 640.0;
-		c = textureLod(u_paint, q / vec2(640.0, 443.0), 0.0).rgb;
+		c = textureLod(u_bare, q / vec2(640.0, 443.0), 0.0).rgb;
 	}
 	if (a > 0.0) { // (the picture's few colours were made with dots: smoothed, where they aren't edges)
 		vec3 m = texelFetch(u_paint, clamp(ivec2(p), ivec2(0, int(top)), ivec2(639, 442)), 0).rgb, sum = vec3(0.0);
@@ -387,7 +388,7 @@ in vec3 v_n;
 uniform vec4 u_rock;
 uniform vec4 u_fight; // a battle: the field's place, how strongly the hexes shine; w 1, 2: they wade
 uniform float u_bright; // 1: snow, sand
-layout(binding = 4) uniform sampler2D u_hexes; // 11 x 9: can be reached, under the mouse, marked, the grid
+layout(binding = 4) uniform sampler2D u_hexes; // 11 x 9: can be reached, under the mouse, the creature there can go here (below 0: an enemy), the grid
 void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 {
 	float best = -1e3;
@@ -416,7 +417,9 @@ void hexes(vec2 p, float px, inout vec3 c, inout vec3 e)
 	gold *= 1.0 - 0.85 * snow;
 	c = mix(c, c * (1.10 - 0.10 * snow) + gold * 0.012, s.r * in_ * min(u_fight.z, 1.0)), e += gold * in_ * u_fight.z * (rim * (0.55 * exp(-max(best, 0.0) / 1.1) + 0.22 * exp(-max(best, 0.0) / 6.0)) + s.r * 0.012);
 	c = mix(c, c * 1.18 + 0.02, s.g * in_), e += vec3(1.0, 0.93, 0.74) * in_ * (over * (0.9 * exp(-max(best, 0.0) / 1.3) + 0.42 * exp(-max(best, 0.0) / 7.0)) + s.g * 0.05);
-	e += vec3(0.35, 0.6, 1.0) * s.b * in_ * (0.06 + 0.4 * glow);
+	float foe = max(-s.b, 0.0), own_ = max(s.b, 0.0), end = max(foe - max(-ns.b, 0.0), 0.0);
+	c = mix(c, c * vec3(1.0, 0.42, 0.34), foe * in_ * 0.7), e += vec3(1.0, 0.13, 0.06) * in_ * (foe * 0.05 + end * (1.3 * exp(-max(best, 0.0) / 1.3) + 0.45 * exp(-max(best, 0.0) / 6.0)));
+	c = mix(c, c * vec3(0.45, 0.68, 1.0), own_ * in_ * snow * 0.6), e += vec3(0.35, 0.6, 1.0) * own_ * in_ * (0.06 + 0.4 * glow);
 }
 void main()
 {

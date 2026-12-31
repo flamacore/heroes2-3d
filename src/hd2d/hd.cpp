@@ -28,7 +28,7 @@ static GLuint p_compose, p_height, p_ground, p_gshadow, p_sea, p_card, p_cshadow
 	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke, p_fogs;
 static GLuint s_vao, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
 static size_t s_inst_size;
-static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
+static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_bare, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
@@ -433,7 +433,9 @@ void hd_upload(const World& f)
 		s_tile_col.assign(m.n + 1, m.avg ? m.avg : 0xff404040);
 		if (!m.paint.empty()) {
 			if (!t_paint) t_paint = map_texture(GL_RGBA8, PAINT_W, PAINT_H, GL_LINEAR);
+			if (!t_bare) t_bare = map_texture(GL_RGBA8, PAINT_W, PAINT_H, GL_LINEAR);
 			glTextureSubImage2D(t_paint, 0, 0, 0, PAINT_W, PAINT_H, GL_RGBA, GL_UNSIGNED_BYTE, m.paint.data());
+			glTextureSubImage2D(t_bare, 0, 0, 0, PAINT_W, PAINT_H, GL_RGBA, GL_UNSIGNED_BYTE, m.bare.data());
 		}
 		for (int i = 0; i < m.n; i++) {
 			uint32_t c[3] = {};
@@ -529,7 +531,7 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 	if (const MapData& m = *f.map; !m.paint.empty()) {
 		glUseProgram(p_battle);
 		glUniform4f(L(p_battle, "u_arena"), (float)m.ox, (float)m.oy, (float)m.ground, (float)((m.siege > 0) + (m.deck ? 2 : 0) + (m.deck > 1 ? 4 : 0))), glUniform1i(L(p_battle, "u_special"), m.special), glUniform1f(L(p_battle, "u_top"), (float)m.top);
-		glBindTextureUnit(0, t_paint);
+		glBindTextureUnit(0, t_paint), glBindTextureUnit(1, t_bare);
 	} else {
 	glUseProgram(p_compose);
 	glUniform4i(L(p_compose, "u_org"), s_comp.x, s_comp.y, s_mapw, s_maph), glUniform1i(L(p_compose, "u_level"), f.z);
@@ -1000,7 +1002,8 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	if (fight) {
 		static float s[HEX_W * HEX_H][4];
 		for (int i = 0; i < HEX_W * HEX_H; i++) for (int k = 0; k < 4; k++) {
-			const float to = k < 3 ? (float)(fight->hex[i] >> k & 1) : (float)fight->grid;
+			const int m = fight->hex[i];
+			const float to = k == 3 ? (float)fight->grid : k < 2 ? (float)(m >> k & 1) : m & 8 ? -1.f : m & 4 ? 1.f : 0.f;
 			s[i][k] = s_prev_valid ? s[i][k] + (to - s[i][k]) * (1 - expf(-dt * (to > s[i][k] ? 16 : 9))) : to;
 		}
 		glTextureSubImage2D(t_hexes, 0, 0, 0, HEX_W, HEX_H, GL_RGBA, GL_FLOAT, s);
@@ -1307,7 +1310,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glBindSampler(1, s_shadow_sampler);
 		glUniformMatrix4fv(L(p_shaft, "u_lmat"), 1, GL_FALSE, s_lview);
 		glUniform4f(L(p_shaft, "u_sun"), sun.x, sun.y, sun.z, h.shafts);
-		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, fight || town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
+		glUniform3f(L(p_shaft, "u_down"), s_eye.s, s_eye.c, town ? 0.f : s_eye.e.z), glUniform4f(L(p_shaft, "u_march"), s_shadow_far, (float)(fno % 64), s_cam.dist * .5f, 0);
 		fs_pass();
 		glBindSampler(1, 0);
 		target(t_blur, aw, ah, { GL_RGBA16F });

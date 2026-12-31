@@ -199,14 +199,14 @@ std::shared_ptr<MapData> make_arena(const Arena& a)
 	static uint32_t id = 0x80000000;
 	m.id = ++id, m.w = 112, m.h = 80, m.ox = OX, m.oy = OY;
 	m.cell.resize((size_t)m.w * m.h * 4);
-	m.ground = a.ground, m.siege = a.siege, m.deck = a.ground == T_WATER ? a.isSunken ? 2 : 1 : 0, m.top = a.top, m.paint = a.paint;
+	m.ground = a.ground, m.siege = a.siege, m.deck = a.ground == T_WATER ? a.isSunken ? 2 : 1 : 0, m.top = a.top, m.paint = a.paint, m.bare = a.bare;
 	Kit kit = KITS[std::clamp(m.ground, 0, 11)];
 	if (a.hasMountains) kit.hills *= 1.35f, kit.many = kit.many * 2 / 5;
 	if (a.isBeach) kit.hills = .3f, kit.many = 40, kit.tall = "A", kit.low = "BRBBR";
 	memcpy(m.sky, kit.sky, sizeof m.sky), memcpy(m.rock, kit.rock, sizeof m.rock);
 	if (a.isSunken) for (int i = 0; i < 3; i++) m.sky[0][i] = m.sky[0][i] * .15f + (i == 2 ? .16f : i == 1 ? .09f : .02f), m.sky[1][i] = i == 2 ? .42f : i == 1 ? .30f : .08f;
 	double sum[3] = {};
-	for (int y = 130; y < PAINT_H; y++) for (int x = 0; x < PAINT_W; x++) for (int i = 0; i < 3; i++) sum[i] += m.paint[(size_t)y * PAINT_W + x] >> (8 * i) & 255;
+	for (int y = 130; y < PAINT_H; y++) for (int x = 0; x < PAINT_W; x++) for (int i = 0; i < 3; i++) sum[i] += m.bare[(size_t)y * PAINT_W + x] >> (8 * i) & 255;
 	m.avg = 0xff000000;
 	for (int i = 0; i < 3; i++) m.avg |= (uint32_t)(sum[i] / ((PAINT_H - 130) * PAINT_W)) << (8 * i);
 	if (a.ground == T_SAND && !a.isBeach) kit.hills = 1.7f, kit.many = 22; // dunes

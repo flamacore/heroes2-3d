@@ -66,7 +66,8 @@ namespace hd2d
     bool isBattleSwitched();
 
     // From here on another picture of the field is drawn.
-    void startBattlePicture( const int coverIcn, const uint32_t bridgeFrame, const Battle::Unit * current );
+    // marked: the creature whose reach will be shown.
+    void startBattlePicture( const int coverIcn, const uint32_t bridgeFrame, const Battle::Unit * current, const Battle::Unit * marked );
 
     // It is done: hands it over and leaves room for it on the screen. False: the battle isn't in 3D.
     bool showBattle();
@@ -136,7 +137,8 @@ namespace hd2d
         return false;
     }
 
-    inline void startBattlePicture( const int /* coverIcn */, const uint32_t /* bridgeFrame */, const Battle::Unit * /* current */ )
+    inline void startBattlePicture( const int /* coverIcn */, const uint32_t /* bridgeFrame */, const Battle::Unit * /* current */,
+                                    const Battle::Unit * /* marked */ )
     {
         // Do nothing.
     }

@@ -22,8 +22,9 @@ static POINT window_mouse()
 	r = picture_in(r.right, r.bottom);
 	return { r.left + (s_mouse.x * 2 + 1) * (r.right - r.left) / (g_game_w * 2), r.top + (s_mouse.y * 2 + 1) * (r.bottom - r.top) / (g_game_h * 2) };
 }
-static void motion() { const POINT p = window_mouse(); SDL_Event e = {}; e.type = SDL_MOUSEMOTION, e.motion.x = p.x, e.motion.y = p.y; SDL_PushEvent(&e); }
-static void button(int b, bool down) { const POINT p = window_mouse(); SDL_Event e = {}; e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP, e.button.button = (uint8_t)b, e.button.state = down, e.button.clicks = 1, e.button.x = p.x, e.button.y = p.y; SDL_PushEvent(&e); }
+static uint32_t s_held; // the buttons
+static void motion() { const POINT p = window_mouse(); SDL_Event e = {}; e.type = SDL_MOUSEMOTION, e.motion.state = s_held, e.motion.x = p.x, e.motion.y = p.y; SDL_PushEvent(&e); }
+static void button(int b, bool down) { s_held = down ? s_held | SDL_BUTTON(b) : s_held & ~SDL_BUTTON(b); const POINT p = window_mouse(); SDL_Event e = {}; e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP, e.button.button = (uint8_t)b, e.button.state = down, e.button.clicks = 1, e.button.x = p.x, e.button.y = p.y; SDL_PushEvent(&e); }
 static void key(SDL_Keycode k, int mod, bool down) { SDL_Event e = {}; e.type = down ? SDL_KEYDOWN : SDL_KEYUP, e.key.state = down, e.key.keysym.sym = k, e.key.keysym.mod = (uint16_t)mod; SDL_PushEvent(&e); }
 
 struct Ask { std::string line; std::promise<std::string> answer; };

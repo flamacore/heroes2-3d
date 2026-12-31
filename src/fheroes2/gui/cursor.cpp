@@ -24,6 +24,7 @@
 #include "cursor.h"
 
 #include "game_assets.h"
+#include "hd2d_api.h"
 #include "icn.h"
 #include "image.h"
 #include "localevent.h"
@@ -34,13 +35,16 @@ Cursor & Cursor::Get()
     return _cursor;
 }
 
-void Cursor::SetThemes( const int theme, const bool force /* = false */ )
+void Cursor::SetThemes( const int newTheme, const bool force /* = false */ )
 {
-    if ( _theme == theme && !force ) {
+    if ( _theme == newTheme && !force ) {
         return;
     }
 
-    _theme = theme;
+    _theme = newTheme;
+
+    // An arrow over the settings of the 3D picture. What the game wants to show waits until they close.
+    const int theme = hd2d::isSettingsOpen() ? POINTER : newTheme;
 
     // Video pointer cannot be properly rendered in black-white so we have to force to use color cursor.
     int icnID = ( _monochromeCursorThemes && ( theme != Cursor::POINTER_VIDEO ) ) ? ICN::MONO_CURSOR_ADVMBW : ICN::ADVMCO;

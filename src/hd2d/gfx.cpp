@@ -117,22 +117,48 @@ static void APIENTRY gl_debug(GLenum, GLenum type, GLuint, GLenum sev, GLsizei, 
 	if (sev != GL_DEBUG_SEVERITY_NOTIFICATION && type != GL_DEBUG_TYPE_PERFORMANCE && n++ < 40) logf("GL: %s", msg);
 }
 
+// The game goes on with its flat picture. Why, it says once: the note stays beside our settings.
+static std::string note() { return g_own + "heroes2-3d-no-3d.txt"; }
+static bool too_old(const std::string& have, const std::string& card)
+{
+	logf("OpenGL 4.6 is not available: %s on %s", have.c_str(), card.c_str());
+	if (GetFileAttributesA(note().c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+	const std::string text = "The 3D picture needs OpenGL 4.6. The graphics card in use has " + have + " (" + card + "), so the game starts with fheroes2's own flat picture.\n\n"
+		"Two graphics cards (most laptops): open Windows Settings > System > Display > Graphics, add fheroes2.exe and choose \"High performance\".\n\n"
+		"One graphics card: a newer driver may help. If not, this card is too old for the 3D picture.\n\nThis message comes only once.";
+	if (FILE* f = fopen(note().c_str(), "w")) fputs(text.c_str(), f), fclose(f);
+	MessageBoxA(nullptr, text.c_str(), "Heroes2 3D", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+	return false;
+}
 static bool create_context()
 {
 	PIXELFORMATDESCRIPTOR pfd = { sizeof pfd, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32 };
-	s_dc = GetDC(g_hwnd);
-	if (!SetPixelFormat(s_dc, ChoosePixelFormat(s_dc, &pfd), &pfd)) logf("SetPixelFormat failed (%lu)", GetLastError());
-	HGLRC tmp = wglCreateContext(s_dc);
-	wglMakeCurrent(s_dc, tmp);
+	auto format = [&](HDC dc) { if (!SetPixelFormat(dc, ChoosePixelFormat(dc, &pfd), &pfd)) logf("SetPixelFormat failed (%lu)", GetLastError()); };
+	// First on a window of our own: if it doesn't work, SDL draws in the game's, and that has to be as it was.
+	HWND trial = CreateWindowA("STATIC", "", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr);
+	HDC dc = GetDC(trial);
+	format(dc);
+	HGLRC tmp = wglCreateContext(dc);
+	wglMakeCurrent(dc, tmp);
+	auto told = [](GLenum what) { const char* s = (const char*)glGetString(what); return std::string(s ? s : "none"); };
+	const std::string have = told(GL_VERSION), card = told(GL_RENDERER);
 	glewExperimental = GL_TRUE;
-	if (glewInit() != GLEW_OK) { logf("glewInit failed"); return false; }
+	glewInit();
 	const bool dbg = getenv("HD2D_GLDEBUG") != nullptr;
 	int attr[] = { WGL_CONTEXT_MAJOR_VERSION_ARB, 4, WGL_CONTEXT_MINOR_VERSION_ARB, 6, WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
 		WGL_CONTEXT_FLAGS_ARB, dbg ? WGL_CONTEXT_DEBUG_BIT_ARB : 0, 0 };
-	s_ctx = wglCreateContextAttribsARB ? wglCreateContextAttribsARB(s_dc, nullptr, attr) : nullptr;
+	auto create = [&](HDC on) { return wglCreateContextAttribsARB && !(g_test && getenv("HD2D_OLDGL")) ? wglCreateContextAttribsARB(on, nullptr, attr) : nullptr; };
+	s_ctx = create(dc);
 	wglMakeCurrent(nullptr, nullptr);
 	wglDeleteContext(tmp);
-	if (!s_ctx) { logf("OpenGL 4.6 is not available"); return false; }
+	if (s_ctx) {
+		wglDeleteContext(s_ctx);
+		s_dc = GetDC(g_hwnd);
+		format(s_dc), s_ctx = create(s_dc);
+	}
+	ReleaseDC(trial, dc), DestroyWindow(trial);
+	if (!s_ctx) return too_old(have, card);
+	DeleteFileA(note().c_str());
 	wglMakeCurrent(s_dc, s_ctx);
 	glewInit();
 	glGetError();

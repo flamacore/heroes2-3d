@@ -73,6 +73,7 @@ struct MapData {
 	Land land[2];
 	// a battlefield: the game's picture of it lies at ox, oy, seen from above but for its top, which is the horizon
 	std::vector<uint32_t> paint;  // PAINT_W x PAINT_H, ABGR; empty: this is the adventure map
+	std::vector<uint32_t> bare;   // the same without what lies on the ground: the land around is made of it
 	int ox = 0, oy = 0, ground = 0, special = -1; // T_.., the game's magic grounds
 	int siege = 0;          // 1 + which kind of town
 	int deck = 0; // 1: aboard a ship
@@ -91,7 +92,7 @@ enum { PART_WALL, PART_TOWER = 4, PART_GATE = 6, PART_KEEP = 8, PART_COUNT }; //
 struct Siege { int ship = 0; int town = -1, gate = 3; uint8_t part[PART_COUNT] = {}, moat = 0; uint32_t flag = 0; }; // the walls of a town: which town's, the gate (3 shut, 2 opening, 1 open, 0 broken), its parts (0 destroyed, 1 damaged, 2 whole), whose
 struct Label { float x, y, hp; int n; uint32_t col; }; // the number of creatures: at this point of the ground
 struct Battle {
-	uint8_t hex[HEX_W * HEX_H] = {}; // 1 can be reached, 2 under the mouse, 4 marked by the game
+	uint8_t hex[HEX_W * HEX_H] = {}; // 1 can be reached, 2 under the mouse; the creature under the mouse can go there: 4 one of ours, 8 an enemy
 	bool grid = false;
 	std::vector<Label> labels;
 	Siege siege;
@@ -170,7 +171,7 @@ enum { K_FLAT, K_STAND, K_THING, K_SOFT }; // lies; a body; its foot goes along 
 int thing_shape(int w, int h, int below, int foot, int kind, const std::function<bool(int, int)>& pixel);
 struct Pond { float x, y, w, h; }; // its middle, half its size
 struct Mound { int x, y, w, h; std::vector<uint32_t> px; }; // a piece of raised ground as the game paints it: a flat top, a steep front below that
-struct Arena { std::vector<uint32_t> paint; int ground = 0, top = 90, siege = 0; bool hasMountains = false, isBeach = false, isSunken = false, hasMoat = false; std::vector<Pond> ponds; std::vector<Mound> mounds; uint32_t seed = 0; }; // what the game knows of a battlefield, see MapData
+struct Arena { std::vector<uint32_t> paint, bare; int ground = 0, top = 90, siege = 0; bool hasMountains = false, isBeach = false, isSunken = false, hasMoat = false; std::vector<Pond> ponds; std::vector<Mound> mounds; uint32_t seed = 0; }; // what the game knows of a battlefield, see MapData
 std::shared_ptr<MapData> make_arena(const Arena& a); // the camera flies in
 struct Body { uint32_t uid; float ax, bx, y; }; // a creature: the middles of its hexes
 bool battle_pick(float u, float v, const std::vector<Body>& bodies, float& x, float& y); // the point of the field that the mouse means at a point of the picture (0..1)

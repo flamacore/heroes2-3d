@@ -37,6 +37,9 @@ namespace hd2d
     bool handleEvent( SDL_Event & event );
     // Opens the window with our settings.
     void openSettings();
+    bool isSettingsOpen();
+    // To be called when that changes: the mouse pointer is to be drawn anew.
+    void setPointerUpdater( void ( *updater )() );
     void setVSync( const bool enable );
 
     // What is drawn on this image is told to us as well: the field of a battle.
@@ -86,6 +89,16 @@ namespace hd2d
     }
 
     inline void openSettings()
+    {
+        // Do nothing.
+    }
+
+    inline bool isSettingsOpen()
+    {
+        return false;
+    }
+
+    inline void setPointerUpdater( void ( * /* updater */ )() )
     {
         // Do nothing.
     }

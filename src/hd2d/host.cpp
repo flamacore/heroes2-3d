@@ -63,8 +63,11 @@ static POINT to_game(int x, int y) // from the window's pixels
 	auto to = [](int v, int a, int b, int n) { return (LONG)std::clamp((int)floor((v - a + .5) * n / std::max(b - a, 1)), 0, n - 1); };
 	return { to(x, q.left, q.right, g_game_w), to(y, q.top, q.bottom, g_game_h) };
 }
+static void (*s_pointer)();
 static bool on_event(SDL_Event& e)
 {
+	static bool arrow; // (the settings' closing button is pressed on the renderer's thread)
+	if (arrow != g_menu) { arrow = g_menu; if (s_pointer) s_pointer(); }
 #ifdef HD2D_TEST
 	if (g_test && test_event(e)) return true;
 #endif
@@ -120,6 +123,12 @@ static void init()
 }
 }
 
+// On a laptop with two graphics cards: the fast one, please.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 namespace hd2d {
 using namespace hd;
 
@@ -169,5 +178,7 @@ void dimKeyColors(std::vector<uint8_t>& palette, const uint8_t alpha)
 }
 bool handleEvent(SDL_Event& event) { return s_active && on_event(event); }
 void openSettings() { menu_open(true); }
+bool isSettingsOpen() { return g_menu; }
+void setPointerUpdater(void (*updater)()) { s_pointer = updater; }
 void setVSync(const bool enable) { cfg.vsync = enable; }
 }

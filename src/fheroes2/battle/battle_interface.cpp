@@ -1707,7 +1707,8 @@ void Battle::Interface::RedrawPartialStart()
         _openWindow();
         display.updateNextRenderRoi( { 0, 0, display.width(), display.height() } );
     }
-    hd2d::startBattlePicture( arena.GetICNCovr(), _bridgeAnimation.animationIsRequired ? _bridgeAnimation.currentFrameId : 0, _currentUnit );
+    hd2d::startBattlePicture( arena.GetICNCovr(), _bridgeAnimation.animationIsRequired ? _bridgeAnimation.currentFrameId : 0, _currentUnit,
+                              _highlightUnitMovementArea );
 
     RedrawCover();
     RedrawArmies();

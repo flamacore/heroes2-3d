@@ -48,15 +48,18 @@ a battlefield, the land around a town, the relief of the ground, the siege castl
 
 ## Recent changes
 
-The first version. What is in it:
+- Battlefields fade into haze at their ends instead of stopping at a hard edge.
+- With *Movement Area* on in the battle settings, an enemy's reach is red and your own creature's is blue.
+- The land around a battlefield no longer repeats bits of the pits and ridges on it.
+- The mouse pointer is an arrow while the 3D settings are open.
+- A graphics card without OpenGL 4.6 gets a message about it, once. On laptops with two cards the game asks for the faster one.
+
+The first version brought:
 
 - The adventure map in 3D: perspective, relief, a sun that follows the week, shadows, water with waves and foam, lava, volcanoes, windmills that turn, whirlpools.
-- The hero stays in the middle of the screen, and you can look past the edges of the map.
 - Battles in 3D on every kind of ground, at sea and under water, with the spells, and sieges of all six castles with walls, towers, moat and bridge.
 - All six towns, painted buildings with depth, lit windows in the evening, birds, snow and embers in the air.
-- Fires, spells and magic creatures light what stands around them.
-- Ray tracing, DLSS and AMD FSR, an FPS limit, and a 3D resolution that follows your frame rate.
-- Five graphics presets and more than 100 settings.
+- Ray tracing, DLSS and AMD FSR, five graphics presets and more than 100 settings.
 - Once a week this fork takes over what is new in fheroes2.
 
 ## Credits

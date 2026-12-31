@@ -206,6 +206,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	last = q;
 	if (!g_test && g_hwnd) GetCursorPos(&s_mouse), ScreenToClient(g_hwnd, &s_mouse), s_mouse.x -= g_out_x, s_mouse.y -= g_out_y; // (the game looks at its messages 16 times a second)
 	io.AddMousePosEvent((float)s_mouse.x, (float)s_mouse.y);
+	io.MouseDrawCursor = g_menu && SDL_ShowCursor(SDL_QUERY) != SDL_ENABLE; // (the game hides it in the computer's turn)
 	ImGui_ImplOpenGL3_NewFrame();
 	io.Fonts->ClearTexData();
 	ImGui::NewFrame();
