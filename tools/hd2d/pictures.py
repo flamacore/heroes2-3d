@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 program, game, out = map(os.path.abspath, sys.argv[1:4])
 mac = sys.platform == 'darwin'
 os.makedirs(out, exist_ok=True)
-MAP = next(os.path.join(d, f) for d, _, fs in os.walk(game) for f in fs if f.lower() == 'brokena.mp2')
+MAP = min((os.path.join(d, f) for d, _, fs in os.walk(game) for f in fs if f.lower().endswith('.mp2')), key=lambda f: 'brokena' not in f.lower())
 SCENES = {
     'map': ({}, ['reveal', 'center 28 30']),
     'fog': ({}, ['set fog_smoke 1']),
