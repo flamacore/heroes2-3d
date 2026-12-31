@@ -23,7 +23,7 @@ def ask(talk, line):
 def scene(name):
     env, commands = SCENES[name]
     home = f'{out}/home/{name}'
-    own = home + ('/Library/Preferences/fheroes2' if mac else '/.config/fheroes2')
+    own = home + ('/.fheroes2' if mac else '/.config/fheroes2')
     os.makedirs(own, exist_ok=True)
     with open(own + '/fheroes2.cfg', 'w') as f:
         f.write('sound volume = 0\nmusic volume = 0\nfirst time game run = off\nfullscreen = off\nvideomode = 1280x720\nv-sync = off\n')
