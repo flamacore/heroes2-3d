@@ -13,6 +13,8 @@ This is my own fan project. They didn't make it and don't endorse it, so please 
 
 ## Installation
 
+**Windows:**
+
 1. Download **[heroes2-3d.zip](https://github.com/flamacore/heroes2-3d/releases/latest/download/heroes2-3d.zip)** and unpack it into a folder of its own, or over an fheroes2 you already have.
 2. It needs the original game. Run `extract_homm2_resources.bat`: it finds your copy (from GOG, for example) and takes what it needs. Or copy the folders `ANIM`,
    `DATA`, `MAPS` and `MUSIC` over yourself. Without the game, `download_demo_version.bat` gets the free demo.
@@ -21,11 +23,21 @@ This is my own fan project. They didn't make it and don't endorse it, so please 
 Windows may say that it protected your PC, because I don't pay for a certificate to sign the file. Click *More info*, then *Run anyway*. If a DLL is missing, install
 [Microsoft's Visual C++ package](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-GitHub also makes a [newest build](https://github.com/flamacore/heroes2-3d/releases/tag/newest) after every change, which nobody has tested. The other builds on the
-[releases page](https://github.com/flamacore/heroes2-3d/releases) are fheroes2's own for Linux, Mac, Android and more. Of those, only the one for
-Windows x64 has the 3D picture, and it lacks ray tracing.
-
 **DLSS and FSR** are optional. Press **Ctrl+O** in the game and click the button at the top; it gets the files from NVIDIA or AMD.
+
+**Everything else** has the same 3D picture, but no ray tracing, DLSS or FSR:
+
+| | |
+|---|---|
+| Linux | [x86-64](https://github.com/flamacore/heroes2-3d/releases/download/fheroes2-linux-sdl2_dev/fheroes2_ubuntu_x86-64_SDL2.zip) or [ARM64](https://github.com/flamacore/heroes2-3d/releases/download/fheroes2-linux-arm-sdl2_dev/fheroes2_ubuntu_arm64_SDL2.zip). Unpack it, then run `bash script/linux/install_sdl2.sh` and `./extract_homm2_resources.sh` in it. |
+| Mac | The app for [Apple chips](https://github.com/flamacore/heroes2-3d/releases/download/newest/heroes2-3d-mac-apple.zip) or for [Intel](https://github.com/flamacore/heroes2-3d/releases/download/newest/heroes2-3d-mac-intel.zip), macOS 15 or later. First run `./extract_homm2_resources_for_app_bundle.sh` in the unpacked folder. I can't sign the app for Apple, so you have to allow the first start under *System Settings > Privacy & Security*. |
+| Android | [The zip with the app](https://github.com/flamacore/heroes2-3d/releases/download/fheroes2-android/fheroes2_android.zip). [This](../docs/README_android.md) explains how the game's files get onto the phone. Uninstall an older version first. |
+| iPhone, iPad | No download, because Apple wants every app signed. With a Mac you can [build it yourself](../docs/DEVELOPMENT.md#ios). |
+| Windows, 32-bit | [This zip](https://github.com/flamacore/heroes2-3d/releases/download/fheroes2-windows-x86-SDL2/fheroes2_windows_x86_SDL2.zip), over the game's folders as above. |
+
+GitHub makes these after every change, and a [newest build](https://github.com/flamacore/heroes2-3d/releases/tag/newest) of the Windows download, too. I have tested Windows
+and Linux. The Mac version has only run on GitHub's own Macs, where its pictures look right, and nobody has tried it on a phone or tablet yet. If you do,
+[tell me](https://github.com/flamacore/heroes2-3d/issues) how it went. The builds for the PS Vita, the Switch and the browser are fheroes2 as it is, without 3D.
 
 > [!IMPORTANT]
 > **AI Disclosure:** No generative AI model was used in any process. I actually have rejected a few pull requests that have added AI upscaling. Shaders & tech art work is my own (which is the whole thing here). I have 15+ years of experience in the industry and counting. It's a little bit disheartening to see my own work labelled AI. I of course use Claude to help me code & especially handle boilerplate code like deep engine hooks or just copying my shaders that have existed long before AI has to the project. I also use it for Matrix math for the camera for example but what it needs definitely comes from me. Nothing is designed by AI. Everything is solely my design, my intention and my art direction. Like it or not, that's another discussion but know that every bit there is intention. Not AI dark magic.
@@ -51,11 +63,14 @@ a battlefield, the land around a town, the relief of the ground, the siege castl
 
 ## Recent changes
 
+- The 3D picture is no longer for 64-bit Windows only. It is on Linux, Macs, Android, iPhones and 32-bit Windows, too.
+- On a touch screen, pinch to zoom, and turn a battle with two fingers.
+- OpenGL 4.1 is enough now instead of 4.6, so older graphics cards can do it as well.
 - Battlefields fade into haze at their ends instead of stopping at a hard edge.
 - With *Movement Area* on in the battle settings, an enemy's reach is red and your own creature's is blue.
 - The land around a battlefield no longer repeats bits of the pits and ridges on it.
 - The mouse pointer is an arrow while the 3D settings are open.
-- A graphics card without OpenGL 4.6 gets a message about it, once. On laptops with two cards the game asks for the faster one.
+- If the graphics card can't do it, a message says so, once. On laptops with two cards the game asks for the faster one.
 
 The first version brought:
 
@@ -70,12 +85,12 @@ The first version brought:
 - _Heroes of Might and Magic II_ was made by New World Computing and published by The 3DO Company in 1996. [fheroes2](https://github.com/ihhub/fheroes2) is by its [contributors](https://github.com/ihhub/fheroes2/graphs/contributors).
 - The renderer comes from [Heroes3D](https://github.com/flamacore/heroes3-hd2d), my renderer for _Heroes III_. [nomenon](https://github.com/nomenon) added AMD FSR and the art filters there, and
   [Hellmanor](https://github.com/Hellmanor) the presets, the smoother animations, the map borders and the frame rate settings.
-- It uses [Dear ImGui](https://github.com/ocornut/imgui) (Omar Cornut), [GLEW](https://github.com/nigels-com/glew), [stb](https://github.com/nothings/stb) (Sean Barrett) and the NVIDIA DLSS / NGX SDK.
+- It uses [Dear ImGui](https://github.com/ocornut/imgui) (Omar Cornut), [stb](https://github.com/nothings/stb) (Sean Barrett), the OpenGL headers of the [Khronos Group](https://github.com/KhronosGroup/OpenGL-Registry) and the NVIDIA DLSS / NGX SDK.
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit, and a graphics card with OpenGL 4.6. If yours can't do it, or in a build for another system, the game looks as it does in fheroes2.
-- Ray tracing needs an NVIDIA RTX 20 series, an AMD RX 6000 or anything later from those two. On Intel it stays off. DLSS needs an RTX card. FSR works on the others.
+- Windows 10 or 11 or Linux with OpenGL 4.1, a Mac with macOS 15, an Android device with OpenGL ES 3.2, or an iPhone or iPad with iOS 16.2. If yours can't do it, the game looks as it does in fheroes2.
+- Ray tracing is only in the 64-bit Windows version. It needs an NVIDIA RTX 20 series, an AMD RX 6000 or anything later from those two. On Intel it stays off. DLSS needs an RTX card. FSR works on the others.
 - Integrated graphics are slow. If it stutters, turn off *Ray tracing* first, then lower *3D resolution* or let it follow your frame rate, or pick the preset *Classic HD*.
 
 ## Keys
@@ -91,6 +106,8 @@ The first version brought:
 | **Middle mouse button** | turns the view in battles; twice puts it back |
 | **F11** | screenshot |
 
+On a touch screen: pinch to zoom, move two fingers to turn the view in battles, and hold one finger while you tap with another for a right click. The settings are under *System Options > Graphics*.
+
 ## Good to know
 
 - Close up you see the pixels of the original pictures, and towns only move a little, because they are paintings with depth.
@@ -99,7 +116,7 @@ The first version brought:
 If something breaks, open an [issue](https://github.com/flamacore/heroes2-3d/issues) with your graphics card, a screenshot, and `heroes2-3d.log`, `h3rt.log` and `heroes2-3d.ini` from
 `%APPDATA%\fheroes2`. The logs contain the path of the game's folder, which may include your Windows user name.
 
-To build it, follow [fheroes2's guide](../docs/DEVELOPMENT.md) for Windows and choose *Release-SDL2* and *x64*. The renderer is in `src/hd2d`, what it gets from the game in `src/fheroes2/hd2d`.
+To build it, follow [fheroes2's guide](../docs/DEVELOPMENT.md). On Windows choose *Release-SDL2*. The renderer is in `src/hd2d`, what it gets from the game in `src/fheroes2/hd2d`.
 
 ## Legal
 
