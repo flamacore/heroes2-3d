@@ -910,7 +910,7 @@ namespace
                 const int icn = ( greenSteps < 0 ) ? ICN::ROUTERED : ICN::ROUTE;
                 const fheroes2::Sprite & image = Assets::getImage( icn, index );
                 const fheroes2::Size canvas{ 3 * tileSize, 3 * tileSize };
-                const hd2d::Picture & picture
+                const hd2d::Picture picture
                     = hd2d::getPicture( hd2d::mix( 83, static_cast<uint64_t>( icn ) << 16 | index ),
                                         { { &image, { image.x() - 12 + tileSize, image.y() + 2 + tileSize }, false } }, canvas );
                 if ( picture.img.w > 0 ) {

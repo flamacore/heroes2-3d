@@ -1,11 +1,16 @@
-#include <thread>
-#include <chrono>
 #include "gfx.h"
+#include <SDL.h>
+#ifdef _WIN32
+#include "win.h"
+#endif
 #include "scene_shaders.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <mutex>
+#include <thread>
 #include <deque>
 #include <functional>
 #include <future>
@@ -13,15 +18,15 @@
 #include <stb/stb_image_write.h>
 namespace hd {
 
-static HANDLE s_thread, s_ready;
-static std::atomic<bool> s_ok, s_stop;
+static SDL_Thread* s_thread;
+static std::promise<bool> s_ready;
+static std::promise<void> s_done;
+static std::atomic<bool> s_stop;
 
 int g_out_w = 1920, g_out_h = 1080, g_out_x, g_out_y;
 static std::atomic<bool> s_active{ true };
 void gfx_active(bool active) { s_active = active; }
 
-static HDC s_dc;
-static HGLRC s_ctx;
 static GLuint s_vao, s_present, s_ui;
 static int s_uiw, s_uih;
 static Target s_final, s_small, s_mid;
@@ -36,137 +41,6 @@ static std::deque<Dump> s_dumps;
 struct PendingPng { size_t bytes; std::function<void()> write; };
 static std::deque<PendingPng> s_pngs;
 static size_t s_pendingBytes;
-
-bool gl_has(GLuint t) { GLint w = 0; glGetTextureLevelParameteriv(t, 0, GL_TEXTURE_WIDTH, &w); return w > 0; }
-// The driver wants a texture's whole size in one free piece of the game's 2 GB for a moment. With many mods there may be none that
-// large, though much is free, and what has no room is black wherever it is drawn. A sparse one comes without: it is made in pages.
-GLuint gl_texture(GLenum kind, GLenum fmt, int w, int h, int n, int levels)
-{
-	const bool array = kind == GL_TEXTURE_2D_ARRAY;
-	GLuint t;
-	auto make = [&] { if (array) glTextureStorage3D(t, levels, fmt, w, h, n); else glTextureStorage2D(t, levels, fmt, w, h); };
-	glCreateTextures(kind, 1, &t), make();
-	static const bool never = g_test && getenv("HD2D_NOSPARSE"); // (test: as on graphics cards that can't)
-	if (gl_has(t) || w < 1 || h < 1) return t;
-	if (!GLEW_ARB_sparse_texture || never) { logf("no room for a texture of %d x %d x %d (%04x)", w, h, n, fmt); return t; }
-	glDeleteTextures(1, &t), glCreateTextures(kind, 1, &t);
-	glTextureParameteri(t, GL_TEXTURE_SPARSE_ARB, GL_TRUE), make();
-	const bool ok = gl_has(t);
-	if (ok) {
-		GLint was = 0;
-		glGetIntegerv(array ? GL_TEXTURE_BINDING_2D_ARRAY : GL_TEXTURE_BINDING_2D, &was);
-		glBindTexture(kind, t);
-		for (int l = 0; l < levels; l++) glTexPageCommitmentARB(kind, l, 0, 0, 0, std::max(w >> l, 1), std::max(h >> l, 1), n, GL_TRUE);
-		glBindTexture(kind, was);
-	}
-	logf("no room in one piece for a texture of %d x %d x %d (%04x): %s", w, h, n, fmt, ok ? "made in pages" : "refused");
-	return t;
-}
-
-void Target::resize(int nw, int nh)
-{
-	if (nw == w && nh == h && fbo) return;
-	w = nw, h = nh;
-	if (!fbo) glCreateFramebuffers(1, &fbo);
-	else glDeleteTextures(n, tex), glDeleteTextures(1, &depth), glFinish(); // all of the old ones first, really gone: the game has little room
-	auto make = [&](GLuint& t, GLenum f, GLenum filter, GLenum at) {
-		t = gl_texture(GL_TEXTURE_2D, f, w, h);
-		glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, filter), glTextureParameteri(t, GL_TEXTURE_MAG_FILTER, filter);
-		glTextureParameteri(t, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glTextureParameteri(t, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glNamedFramebufferTexture(fbo, at, t, 0);
-	};
-	GLenum bufs[8];
-	for (int i = 0; i < n; i++) make(tex[i], fmt[i], GL_LINEAR, GL_COLOR_ATTACHMENT0 + i), bufs[i] = GL_COLOR_ATTACHMENT0 + i;
-	if (depth_fmt) make(depth, depth_fmt, GL_NEAREST, GL_DEPTH_ATTACHMENT);
-	glNamedFramebufferDrawBuffers(fbo, n, bufs);
-	GLenum st = glCheckNamedFramebufferStatus(fbo, GL_FRAMEBUFFER);
-	if (st != GL_FRAMEBUFFER_COMPLETE) logf("framebuffer incomplete %04x (%dx%d)", st, w, h);
-}
-
-GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages)
-{
-	GLuint p = glCreateProgram();
-	std::vector<GLuint> sh;
-	char log[4096];
-	GLint ok;
-	for (auto& st : stages) {
-		GLuint s = glCreateShader(st.first);
-		const char* src = st.second.c_str();
-		glShaderSource(s, 1, &src, nullptr);
-		glCompileShader(s);
-		glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-		if (!ok) glGetShaderInfoLog(s, sizeof log, nullptr, log), logf("shader %s (stage %x) failed:\n%s", name, st.first, log);
-		glAttachShader(p, s);
-		sh.push_back(s);
-	}
-	glLinkProgram(p);
-	glGetProgramiv(p, GL_LINK_STATUS, &ok);
-	if (!ok) {
-		glGetProgramInfoLog(p, sizeof log, nullptr, log);
-		logf("program %s link failed:\n%s", name, log);
-		glDeleteProgram(p);
-		p = 0;
-	}
-	for (GLuint s : sh) glDeleteShader(s);
-	return p;
-}
-
-static void APIENTRY gl_debug(GLenum, GLenum type, GLuint, GLenum sev, GLsizei, const GLchar* msg, const void*)
-{
-	static int n;
-	if (sev != GL_DEBUG_SEVERITY_NOTIFICATION && type != GL_DEBUG_TYPE_PERFORMANCE && n++ < 40) logf("GL: %s", msg);
-}
-
-// The game goes on with its flat picture. Why, it says once: the note stays beside our settings.
-static std::string note() { return g_own + "heroes2-3d-no-3d.txt"; }
-static bool too_old(const std::string& have, const std::string& card)
-{
-	logf("OpenGL 4.6 is not available: %s on %s", have.c_str(), card.c_str());
-	if (GetFileAttributesA(note().c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-	const std::string text = "The 3D picture needs OpenGL 4.6. The graphics card in use has " + have + " (" + card + "), so the game starts with fheroes2's own flat picture.\n\n"
-		"Two graphics cards (most laptops): open Windows Settings > System > Display > Graphics, add fheroes2.exe and choose \"High performance\".\n\n"
-		"One graphics card: a newer driver may help. If not, this card is too old for the 3D picture.\n\nThis message comes only once.";
-	if (FILE* f = fopen(note().c_str(), "w")) fputs(text.c_str(), f), fclose(f);
-	MessageBoxA(nullptr, text.c_str(), "Heroes2 3D", MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
-	return false;
-}
-static bool create_context()
-{
-	PIXELFORMATDESCRIPTOR pfd = { sizeof pfd, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32 };
-	auto format = [&](HDC dc) { if (!SetPixelFormat(dc, ChoosePixelFormat(dc, &pfd), &pfd)) logf("SetPixelFormat failed (%lu)", GetLastError()); };
-	// First on a window of our own: if it doesn't work, SDL draws in the game's, and that has to be as it was.
-	HWND trial = CreateWindowA("STATIC", "", WS_POPUP, 0, 0, 8, 8, nullptr, nullptr, nullptr, nullptr);
-	HDC dc = GetDC(trial);
-	format(dc);
-	HGLRC tmp = wglCreateContext(dc);
-	wglMakeCurrent(dc, tmp);
-	auto told = [](GLenum what) { const char* s = (const char*)glGetString(what); return std::string(s ? s : "none"); };
-	const std::string have = told(GL_VERSION), card = told(GL_RENDERER);
-	glewExperimental = GL_TRUE;
-	glewInit();
-	const bool dbg = getenv("HD2D_GLDEBUG") != nullptr;
-	int attr[] = { WGL_CONTEXT_MAJOR_VERSION_ARB, 4, WGL_CONTEXT_MINOR_VERSION_ARB, 6, WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
-		WGL_CONTEXT_FLAGS_ARB, dbg ? WGL_CONTEXT_DEBUG_BIT_ARB : 0, 0 };
-	auto create = [&](HDC on) { return wglCreateContextAttribsARB && !(g_test && getenv("HD2D_OLDGL")) ? wglCreateContextAttribsARB(on, nullptr, attr) : nullptr; };
-	s_ctx = create(dc);
-	wglMakeCurrent(nullptr, nullptr);
-	wglDeleteContext(tmp);
-	if (s_ctx) {
-		wglDeleteContext(s_ctx);
-		s_dc = GetDC(g_hwnd);
-		format(s_dc), s_ctx = create(s_dc);
-	}
-	ReleaseDC(trial, dc), DestroyWindow(trial);
-	if (!s_ctx) return too_old(have, card);
-	DeleteFileA(note().c_str());
-	wglMakeCurrent(s_dc, s_ctx);
-	glewInit();
-	glGetError();
-	logf("OpenGL %s on %s", glGetString(GL_VERSION), glGetString(GL_RENDERER));
-	if (dbg) glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS), glDebugMessageCallback(gl_debug, nullptr);
-	if (wglSwapIntervalEXT) wglSwapIntervalEXT(g_test ? 0 : cfg.vsync);
-	return true;
-}
 
 // the game's picture, over the 3D map where the key colour is
 static const char* PRESENT_VS = R"(#version 460 core
@@ -185,7 +59,7 @@ uniform vec4 u_rect; // the map's place in the window (uv, from the top): offset
 out vec4 o;
 vec4 texel(ivec2 p) // premultiplied
 {
-	vec3 c = texelFetch(u_ui, clamp(p, ivec2(0), ivec2(u_p.xy) - 1), 0).rgb;
+	vec3 c = texelFetch(u_ui, clamp(p, ivec2(0), ivec2(u_p.xy) - 1), 0).bgr; // (it comes with blue first)
 	if (u_p.z > 0.5 && c.g == 0.0 && c.r == c.b && c.r > 0.0) return vec4(0.0, 0.0, 0.0, 1.0 - c.r); // the key; darker: a shadow over it
 	return vec4(c, 1.0);
 }
@@ -221,25 +95,28 @@ static void take_picture(const uint32_t* px, int w, int h) // (the recorder's lo
 		s_ui = gl_texture(GL_TEXTURE_2D, GL_RGBA8, s_uiw = w, s_uih = h);
 	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
+	glTextureSubImage2D(s_ui, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
 }
 
 static void save_png(GLuint tex, int w, int h, const char* path, int mode, bool async = false) // 0 colour (rows bottom up), 1 normal, 2 depth, 3 upright
 {
-	std::vector<float> px((size_t)w * 4);
-	std::vector<uint8_t> out((size_t)w * h * 3);
-	if (mode == 0 || mode == 3) { // in one go
-		glPixelStorei(GL_PACK_ALIGNMENT, 1);
-		glGetTextureSubImage(tex, 0, 0, 0, 0, w, h, 1, GL_RGB, GL_UNSIGNED_BYTE, (GLsizei)out.size(), out.data());
-		if (!mode) for (int y = 0; y < h / 2; y++) std::swap_ranges(&out[(size_t)y * w * 3], &out[(size_t)y * w * 3] + w * 3, &out[(size_t)(h - 1 - y) * w * 3]);
-	} else for (int y = 0; y < h; y++) {
-		glGetTextureSubImage(tex, 0, 0, mode == 3 ? y : h - 1 - y, 0, w, 1, 1, GL_RGBA, GL_FLOAT, (GLsizei)(px.size() * 4), px.data());
-		for (int x = 0; x < w; x++) {
-			float v[3] = { px[x * 4], px[x * 4 + 1], px[x * 4 + 2] };
+	const size_t n = (size_t)w * h;
+	std::vector<uint8_t> out(n * 3);
+	auto row = [&](size_t i) { const size_t y = i / w; return (mode == 3 ? y : h - 1 - y) * w + i % w; };
+	if (mode) {
+		std::vector<float> px(n * 4);
+		gl_read(tex, -1, w, h, px.data(), true);
+		for (size_t i = 0; i < n; i++) {
+			const float* p = &px[row(i) * 4];
+			float v[3] = { p[0], p[1], p[2] };
 			if (mode == 1) for (float& c : v) c = c * 0.5f + 0.5f;
-			if (mode == 2) v[0] = v[1] = v[0] > 0 ? fmodf(v[0] / 500.f, 1.f) : 0, v[2] = px[x * 4 + 1] / 9.f;
-			for (int k = 0; k < 3; k++) out[((size_t)y * w + x) * 3 + k] = (uint8_t)std::clamp(v[k] * 255.f + 0.5f, 0.f, 255.f);
+			if (mode == 2) v[0] = v[1] = v[0] > 0 ? fmodf(v[0] / 500.f, 1.f) : 0, v[2] = p[1] / 9.f;
+			for (int k = 0; k < 3; k++) out[i * 3 + k] = (uint8_t)std::clamp(v[k] * 255.f + 0.5f, 0.f, 255.f);
 		}
+	} else {
+		std::vector<uint8_t> px(n * 4);
+		gl_read(tex, -1, w, h, px.data(), false);
+		for (size_t i = 0; i < n; i++) memcpy(&out[i * 3], &px[row(i) * 4], 3);
 	}
 	if (strstr(path, ".bmp")) { stbi_write_bmp(path, w, h, 3, out.data()); return; } // (tests: at once)
 	const size_t bufferSize = out.size();
@@ -267,7 +144,7 @@ void gfx_dump(const char* path, int what, bool wait)
 		if (s_dumps.size() >= 32) { logf("Screenshot queue full: %s", path); return; }
 		s_dumps.push_back({ path, what, done });
 	}
-	if (done && done->get_future().wait_for(std::chrono::seconds(20)) != std::future_status::ready)
+	if (done && done->get_future().wait_for(std::chrono::seconds(g_test ? 60 : 20)) != std::future_status::ready)
 		logf("dump timed out: %s", path);
 }
 bool g_bare; // (test) the map without the interface
@@ -290,15 +167,17 @@ static void record_frame(int w, int h, double now) // (s_final is bound)
 	if (!s_rec) return;
 	static std::vector<uint8_t> px;
 	if (s_rec_left < 0) { int32_t d[2] = { w, h }; fwrite(d, 4, 2, s_rec); s_rec_left = -s_rec_left; }
-	px.resize((size_t)w * h * 3);
+	px.resize((size_t)w * h * 4);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+	for (size_t i = 0; i < (size_t)w * h; i++) memmove(&px[i * 3], &px[i * 4], 3);
+	px.resize((size_t)w * h * 3);
 	const uint32_t ms = (uint32_t)(uint64_t)(now * 1000);
 	fwrite(&ms, 4, 1, s_rec), fwrite(px.data(), 1, px.size(), s_rec);
 	const double next = s_rec_at + s_rec_step;
 	static double real; // (the game's own timers go on as always: never faster than those)
 	const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
-	if (const double wait = real + s_rec_step - clock(); wait > 0 && wait <= s_rec_step) Sleep((DWORD)(wait * 1000));
+	if (const double wait = real + s_rec_step - clock(); wait > 0 && wait <= s_rec_step) SDL_Delay((uint32_t)(wait * 1000));
 	real = clock();
 	if (--s_rec_left > 0) { s_rec_at = next; return; }
 	fclose(s_rec), s_rec = nullptr;
@@ -315,34 +194,57 @@ static void save_layer(GLuint tex, int w, int h, const char* name, int mode)
 	save_png(tex, w, h, p.c_str(), mode);
 }
 
+static std::atomic<bool> s_away;
+static bool s_gone; // ... and nothing is drawn any more
+static std::mutex s_away_mx;
+static std::condition_variable s_away_cv;
+void gfx_pause(bool away) // (returns when that is so)
+{
+	std::unique_lock<std::mutex> l(s_away_mx);
+	s_away = away, s_away_cv.notify_all();
+	if (away && s_thread) s_away_cv.wait_for(l, std::chrono::seconds(2), [] { return s_gone; });
+}
+
 // The FPS limits: the player's, a lower one while another program is in front, and minimized nothing is drawn.
 // It counts from one start to the next, so drawing and V-sync are part of it. (Its own clock: a recording's runs differently.)
 static void pace_frame()
 {
+#ifdef _WIN32
 	static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS); // (Windows 10 1803)
+#endif
 	static double next;
 	for (;;) {
-		if (IsIconic(g_hwnd) && !s_stop) { Sleep(50); continue; }
+		if (s_away) {
+			std::unique_lock<std::mutex> l(s_away_mx);
+			context_pause(true), s_gone = true, s_away_cv.notify_all();
+			s_away_cv.wait(l, [] { return !s_away || s_stop; });
+			context_pause(false), s_gone = false;
+		}
+		if (!context_shown() && !s_stop) { SDL_Delay(50); continue; }
 		const int back = s_active ? 0 : cfg.background_fps, limit = back && cfg.fps_limit ? std::min(back, cfg.fps_limit) : back + cfg.fps_limit;
 		if (!limit) return;
 		const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), period = 1. / limit, wait = next - t;
 		if (wait <= 0 || wait > period) { next = (fabs(wait) > period ? t : next) + period; return; }
+		const double part = std::min(wait, .02); // (in short steps: back in front it goes on at once)
+#ifdef _WIN32
 		LARGE_INTEGER due;
-		due.QuadPart = -1 - (LONGLONG)(std::min(wait, .02) * 1e7); // (in short steps: back in front it goes on at once)
+		due.QuadPart = -1 - (LONGLONG)(part * 1e7);
 		if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, INFINITE);
-		else Sleep(1);
+		else SDL_Delay(1);
+#else
+		std::this_thread::sleep_for(std::chrono::duration<double>(part));
+#endif
 	}
 }
 
 void hd_prof(const char*);
-static DWORD WINAPI render_thread(void*)
+static int render_thread(void*)
 {
-	SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // the window's real pixels
-	s_ok = create_context();
-	SetEvent(s_ready);
-	if (!s_ok) return 0;
-	glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
-	glCreateVertexArrays(1, &s_vao);
+	const bool ok = context_create();
+	s_ready.set_value(ok);
+	if (!ok) return 0;
+	context_vsync(g_test ? 0 : cfg.vsync);
+	glGenVertexArrays(1, &s_vao);
 	s_present = gl_program("present", { { GL_VERTEX_SHADER, PRESENT_VS }, { GL_FRAGMENT_SHADER, std::string(PRESENT_UI) + ENLARGE + PRESENT_FS } });
 	hd_init();
 	int fixed_w = 0, fixed_h = 0;
@@ -359,7 +261,7 @@ static DWORD WINAPI render_thread(void*)
 		pace_frame(); // (before the newest picture is taken)
 		int pw, ph;
 		const bool fresh = scene_picture(pic, pw, ph, map, take_picture);
-		if (!s_ui) { Sleep(5); continue; }
+		if (!s_ui) { SDL_Delay(5); continue; }
 		const double now = hd::now();
 		if (auto f = scene_latest(); f && f != b) {
 			a = b ? b : f, b = f;
@@ -369,9 +271,9 @@ static DWORD WINAPI render_thread(void*)
 			hd_upload(*b);
 		}
 		hd_prof("new scene");
-		RECT r;
+		int ww = 0, wh = 0;
 		if (fixed_w) g_out_w = fixed_w, g_out_h = fixed_h;
-		else if (GetClientRect(g_hwnd, &r) && r.right > 0 && r.bottom > 0) r = picture_in(r.right, r.bottom), g_out_x = r.left, g_out_y = r.top, g_out_w = r.right - r.left, g_out_h = r.bottom - r.top;
+		else if (context_size(ww, wh); ww > 0 && wh > 0) { const Box r = picture_in(ww, wh); g_out_x = r.left, g_out_y = r.top, g_out_w = r.right - r.left, g_out_h = r.bottom - r.top; }
 		const int w = g_out_w, h = g_out_h;
 		static double last = now;
 		static float fps;
@@ -381,22 +283,23 @@ static DWORD WINAPI render_thread(void*)
 		if (fabsf(g_zoom - cfg.zoom) < .001f) g_zoom = cfg.zoom;
 		for (float BattleCam::*p : { &BattleCam::yaw, &BattleCam::pitch, &BattleCam::zoom, &BattleCam::x, &BattleCam::y }) g_bcam.*p += (g_bcam_to.*p - g_bcam.*p) * (1 - expf(-dt * 4.5f));
 		static int vsync = cfg.vsync;
-		if (!g_test && vsync != cfg.vsync && wglSwapIntervalEXT) wglSwapIntervalEXT(vsync = cfg.vsync);
+		if (!g_test && vsync != cfg.vsync) context_vsync(vsync = cfg.vsync);
 		const bool show = map && b;
-		if (!show && !fresh && !g_menu) Sleep(4); // (nothing moves)
+		if (!show && !fresh && !g_menu) SDL_Delay(4); // (nothing moves)
 		GLuint world = 0;
 		const float t = cfg.smooth ? (float)std::clamp((now - t0) / span, 0.0, 1.0) : 1.f;
 		// Never wait for a GPU timestamp. Skip samples until the last one is ready.
 		static GLuint timer;
 		static bool pending;
-		const bool measure = show && (cfg.perf_overlay || cfg.dynamic_fps);
+		static const auto ns_of = (void (GL_APIENTRY*)(GLuint, GLenum, uint64_t*))(!g_es ? gl_function("glGetQueryObjectui64v") : gl_extension("GL_EXT_disjoint_timer_query") ? gl_function("glGetQueryObjectui64vEXT") : nullptr);
+		const bool measure = show && ns_of && (cfg.perf_overlay || cfg.dynamic_fps);
 		if (!measure) gpuMs = 0;
 		if (measure && pending) {
-			GLint ready;
-			glGetQueryObjectiv(timer, GL_QUERY_RESULT_AVAILABLE, &ready);
+			GLuint ready;
+			glGetQueryObjectuiv(timer, GL_QUERY_RESULT_AVAILABLE, &ready);
 			if (ready) {
-				GLuint64 ns;
-				glGetQueryObjectui64v(timer, GL_QUERY_RESULT, &ns);
+				uint64_t ns;
+				ns_of(timer, GL_QUERY_RESULT, &ns);
 				if (ns && ns < 1000000000) gpuMs += (float(ns) * 1e-6f - gpuMs) * (gpuMs ? .1f : 1.f);
 				pending = false;
 			}
@@ -425,7 +328,7 @@ static DWORD WINAPI render_thread(void*)
 		glUniform1i(L(s_present, "u_holes"), 0);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		hd_prof("over it");
-		menu_frame(w, h, fps, show && !g_bare && (b->battle || b->tags) ? b.get() : nullptr, (float)w / s_uiw);
+		menu_frame(w, h, fps, show && !g_bare && b->battle ? b.get() : nullptr);
 		// Capture bursts on successive frames, even if the encoder is still busy.
 		// Above the memory budget defer readback, not the whole render loop.
 		Dump dump{};
@@ -453,11 +356,13 @@ static DWORD WINAPI render_thread(void*)
 		hd_prof("menu");
 		if (g_test) record_frame(w, h, now);
 		static const bool bench = getenv("HD2D_BENCH") != nullptr;
-		if (g_test) { glFinish(); if (!bench) Sleep(4); }
+		static const bool unseen = g_test && !getenv("HD2D_SHOW");
+		if (unseen) { glFinish(); if (!bench) SDL_Delay(4); }
 		else {
 			if (g_out_x || g_out_y) { float black[4] = {}; glClearNamedFramebufferfv(0, GL_COLOR, 0, black); }
-			glBlitNamedFramebuffer(s_final.fbo, 0, 0, 0, w, h, g_out_x, g_out_y, g_out_x + w, g_out_y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-			SwapBuffers(s_dc);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, s_final.fbo), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+			glBlitFramebuffer(0, 0, w, h, g_out_x, g_out_y, g_out_x + w, g_out_y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			context_swap();
 		}
 		frames++;
 		if (now - since > (g_test ? 3 : 10)) {
@@ -466,20 +371,41 @@ static DWORD WINAPI render_thread(void*)
 		}
 	}
 	if (writer.valid()) writer.wait();
-	wglMakeCurrent(nullptr, nullptr), wglDeleteContext(s_ctx);
+	context_drop();
+	s_done.set_value();
 	return 0;
 }
 
+// The game goes on with its flat picture. Why, it says once: the note stays beside our settings.
+static bool too_old()
+{
+	const std::string note = g_own + "heroes2-3d-no-3d.txt";
+	logf("OpenGL %s is not available: %s", g_mobile ? "ES 3.2" : "4.1", context_offer().c_str());
+	if (FILE* f = fopen(note.c_str(), "r")) { fclose(f); return false; }
+	const std::string text = std::string("The 3D picture needs OpenGL ") + (g_mobile ? "ES 3.2" : "4.1") + ". Here is: " + context_offer() + ". So the game starts with fheroes2's own flat picture.\n\n"
+#ifdef _WIN32
+		"Two graphics cards (most laptops): open Windows Settings > System > Display > Graphics, add fheroes2.exe and choose \"High performance\".\n\n"
+#endif
+		"A newer driver may help. If not, this graphics card is too old for the 3D picture.\n\nThis message comes only once.";
+	if (FILE* f = fopen(note.c_str(), "w")) fputs(text.c_str(), f), fclose(f);
+	if (!g_test) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, NAME, text.c_str(), g_window);
+	return false;
+}
 bool gfx_start()
 {
-	s_ready = CreateEventA(nullptr, TRUE, FALSE, nullptr);
-	s_thread = CreateThread(nullptr, 16 << 20, render_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-	WaitForSingleObject(s_ready, INFINITE);
-	return s_ok;
+	if (!context_prepare()) return too_old();
+	s_thread = SDL_CreateThreadWithStackSize(render_thread, "3D", 16 << 20, nullptr);
+	if (s_thread && s_ready.get_future().get()) { remove((g_own + "heroes2-3d-no-3d.txt").c_str()); return true; }
+	s_thread = nullptr;
+	context_end();
+	return too_old();
 }
 void gfx_stop() // before the window goes
 {
 	s_stop = true;
-	if (s_thread) WaitForSingleObject(s_thread, 5000);
+	if (!s_thread) return;
+	{ std::lock_guard<std::mutex> l(s_away_mx); s_away_cv.notify_all(); }
+	if (s_done.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready) SDL_WaitThread(s_thread, nullptr), context_end();
+	s_thread = nullptr;
 }
 }

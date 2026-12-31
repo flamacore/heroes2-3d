@@ -35,7 +35,7 @@ def start(env={}):
     u.CreateDesktopW.restype=W.HANDLE; u.CreateDesktopW.argtypes=[W.LPCWSTR,W.LPCWSTR,C.c_void_p,W.DWORD,W.DWORD,C.c_void_p]
     if not u.CreateDesktopW('h2hd',None,None,0,0x1ff,None): raise SystemExit('no desktop: %d'%C.get_last_error())
     exe=os.environ.get('H2_EXE',REPO+r'\build\test\fheroes2.exe'); fetch(exe,RUN)
-    for f in glob.glob(REPO+r'\build\x64\Release-SDL2\*.dll'): fetch(f,RUN)
+    for f in glob.glob(os.path.dirname(exe)+r'\*.dll') or glob.glob(REPO+r'\build\x64\Release-SDL2\*.dll'): fetch(f,RUN)
     for f in ('h3rt.exe','h3rt_nvngx.dll_forwarder.dll'): fetch(HELPER+'\\'+f,RUN)
     fetch(REPO+r'\files\data\resurrection.h2d',RUN+r'\files\data')
     env=dict(env); size=env.pop('SIZE','1280x720'); keep=env.pop('KEEP',''); cfg=env.pop('CFG','') # CFG: more lines for fheroes2.cfg, split by |

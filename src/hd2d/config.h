@@ -66,6 +66,8 @@ extern const int N_OPTS;
 void config_load();
 void config_save();
 bool config_set(const char* key, float v);
+bool config_shown(const Opt& o);
+Config config_defaults(); // of this kind of computer
 
 void config_preset(int level); // 0 the game's own picture .. 4 everything; only what it looks like: camera, window, packs and upscaling stay
 }

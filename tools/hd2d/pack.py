@@ -57,7 +57,7 @@ files = {os.path.basename(f): f for f in [BUILD + 'fheroes2.exe', *glob.glob(BUI
     *(HELPER + '/' + f for f in ('h3rt.exe', 'h3rt_nvngx.dll_forwarder.dll')), *(f for d in ('demo', 'homm2') for e in ('bat', 'ps1') for f in glob.glob(f'script/{d}/*.{e}'))]}
 files.update({f.replace('\\', '/'): f for f in glob.glob('files/data/*.h2d') + glob.glob('maps/*.fh2m') + glob.glob('files/timidity/**/*', recursive=True) if os.path.isfile(f)})
 files.update({'files/lang/' + os.path.basename(f): f for f in glob.glob('build/lang/*.mo')})
-files.update({f'licenses/{n}.txt': f for n, f in (('imgui', 'src/thirdparty/imgui/LICENSE.txt'), ('glew', 'src/thirdparty/GL/LICENSE.txt'), ('stb', 'src/thirdparty/stb/LICENSE.txt'), ('h3rt', HELPER + '/../LICENSE'))})
+files.update({f'licenses/{n}.txt': f for n, f in (('imgui', 'src/thirdparty/imgui/LICENSE.txt'), ('stb', 'src/thirdparty/stb/LICENSE.txt'), ('h3rt', HELPER + '/../LICENSE'))})
 bad = [n for n in files if re.search(r'nvngx_dlss|amd_fidelityfx|\.(agg|mp2|mx2|pdb)$', n, re.I)]
 assert not bad, bad
 os.makedirs('build', exist_ok=True)

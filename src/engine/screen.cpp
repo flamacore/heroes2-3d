@@ -1234,8 +1234,17 @@ namespace
                 SDL_SetWindowSize( _window, resolutionInfo.screenWidth, resolutionInfo.screenHeight );
             }
             else {
-                _window = SDL_CreateWindow( System::encLocalToUTF8( _previousWindowTitle ).c_str(), _prevWindowPos.x, _prevWindowPos.y, resolutionInfo.screenWidth,
-                                            resolutionInfo.screenHeight, flags );
+                const auto createWindow = [this, &resolutionInfo]( const uint32_t windowFlags ) {
+                    return SDL_CreateWindow( System::encLocalToUTF8( _previousWindowTitle ).c_str(), _prevWindowPos.x, _prevWindowPos.y, resolutionInfo.screenWidth,
+                                             resolutionInfo.screenHeight, windowFlags );
+                };
+
+                _window = createWindow( flags | hd2d::windowFlags() );
+                if ( _window == nullptr && hd2d::windowFlags() != 0 ) {
+                    // There is no OpenGL here.
+                    hd2d::detach();
+                    _window = createWindow( flags );
+                }
             }
             if ( _window == nullptr ) {
                 ERROR_LOG( "Failed to create an application window of " << resolutionInfo.screenWidth << " x " << resolutionInfo.screenHeight

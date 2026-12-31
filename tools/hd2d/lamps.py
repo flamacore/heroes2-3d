@@ -1,5 +1,5 @@
 # lamps.py: where someone lights a lamp in the evening on the buildings of the sunny castles, marked by hand (the other two are painted lit).
-# lamps(k): the records for towns.bin. "lamps.py FILE.png": a picture of them.
+# lamps(k): the records for towns_data.cpp. "lamps.py FILE.png": a picture of them.
 import os,re,sys,numpy as np
 import agg
 # town: building [level of a guild]: x y w h [1: all of it, otherwise what's dark in it], in its first picture

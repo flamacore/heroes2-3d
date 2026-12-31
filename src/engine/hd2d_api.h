@@ -23,6 +23,8 @@ namespace hd2d
 #ifdef HD2D
     // The window is drawn by us, the engine has no renderer of its own.
     bool isActive();
+    // The window has to be made with these flags of SDL as well.
+    uint32_t windowFlags();
     // From now on; false: this computer can't, all stays as it is.
     bool attach( SDL_Window * window, const int32_t gameWidth, const int32_t gameHeight );
     // The game ends, its window goes.
@@ -56,6 +58,11 @@ namespace hd2d
     inline bool isActive()
     {
         return false;
+    }
+
+    inline uint32_t windowFlags()
+    {
+        return 0;
     }
 
     inline bool attach( SDL_Window * /* window */, const int32_t /* gameWidth */, const int32_t /* gameHeight */ )

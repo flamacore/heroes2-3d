@@ -1,6 +1,5 @@
 // What the game's own side (src/fheroes2/hd2d) hangs into the renderer's.
 #pragma once
-#include "win.h"
 #include "scene.h"
 union SDL_Event;
 namespace hd {
@@ -14,4 +13,5 @@ extern Host g_host;
 bool test_event(const SDL_Event& e);        // test.cpp
 bool menu_event(const SDL_Event& e, int x, int y);
 bool battle_drag(const SDL_Event& e, int x, int y); // battle.cpp: the camera's
+void battle_turn(float dx, float dy, float zoom); // by pixels of the game's picture, and closer by that factor
 }

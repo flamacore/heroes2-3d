@@ -3,6 +3,7 @@
 // the enlarged pixels together from that (ART_FILTER), and ENLARGE, FSR 1, does the rest of the way to the screen.
 #include "gfx.h"
 #include "art_shaders.h"
+#include "passes.h"
 #include <algorithm>
 namespace hd {
 
@@ -33,28 +34,26 @@ vec4 bigArt(ivec2 p) // = ART, UP times as large; TAG(ivec2): the filter's texel
 #define PIC bigArt
 )";
 
-static const char* PASS_CS = R"(
-layout(local_size_x = 8, local_size_y = 8) in;
+static const char* PASS_FS = R"(
 layout(binding = 0) uniform sampler2D u_prev;
 layout(binding = 1) uniform sampler2D u_prev2;
 layout(binding = 2) uniform sampler2D u_pic;
 layout(binding = 3) uniform sampler2DArray u_pics;
-layout(binding = 0) writeonly uniform image2D o;
+out vec4 o;
 uniform ivec4 u_rect; // the picture's place
 uniform int u_layer;  // below 0: in u_pic
 uniform ivec2 u_to;
-uniform int u_pad;
 vec4 prev(ivec2 p) { return texelFetch(u_prev, clamp(p, ivec2(0), u_rect.zw - 1), 0); }
 vec4 prev2(ivec2 p) { return texelFetch(u_prev2, clamp(p, ivec2(0), u_rect.zw - 1), 0); }
 vec4 pic(ivec2 p) { p = u_rect.xy + clamp(p, ivec2(0), u_rect.zw - 1); return u_layer < 0 ? texelFetch(u_pic, clamp(p, ivec2(0), textureSize(u_pic, 0) - 1), 0) : texelFetch(u_pics, ivec3(p, u_layer), 0); }
 vec3 keyed(ivec2 p) { vec4 c = pic(p); return c.rgb + (1.0 - c.a) * vec3(0.0, 1.0, 1.0); } // where there is nothing: a colour unlike the art's
 vec4 pass(ivec2 p);
-void main() { ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (all(greaterThanEqual(p, ivec2(u_pad))) && all(lessThan(p, u_rect.zw - u_pad))) imageStore(o, u_to + p, pass(p)); }
+void main() { o = pass(ivec2(gl_FragCoord.xy) - u_to); }
 )";
 
 bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GLuint tags, int pad) // (tags: RGBA8, the size of pic)
 {
-	static GLuint progs[2][4], mid[3];
+	static GLuint progs[2][4], mid[3], fbo;
 	static int mw, mh;
 	static bool bad;
 	if (bad) return false;
@@ -62,9 +61,11 @@ bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GL
 	const int n = fx ? 4 : 3;
 	GLuint* prog = progs[fx];
 	if (!prog[0]) for (int i = 0; i < n; i++) {
-		prog[i] = gl_program("art filter", { { GL_COMPUTE_SHADER, std::string("#version 460 core\n") + PASS_CS + (fx ? SCALEFX_CS[i] : std::string(SUPER_XBR_HEAD) + SUPER_XBR_CS[i]) } });
+		prog[i] = gl_program(((fx ? "scalefx " : "super-xbr ") + std::to_string(i)).c_str(), { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, PASS_FS + (fx ? SCALEFX_FS[i] : std::string(SUPER_XBR_HEAD) + SUPER_XBR_FS[i]) } });
 		if (!prog[i]) { bad = true; return false; }
 	}
+	if (!fbo) glGenFramebuffers(1, &fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo), glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
 	if (w > mw || h > mh) {
 		mw = std::max(w, mw), mh = std::max(h, mh);
 		glDeleteTextures(3, mid);
@@ -74,12 +75,13 @@ bool art_filter(int which, GLuint pic, int layer, int x, int y, int w, int h, GL
 		const GLuint p = prog[i];
 		const bool last = i == n - 1;
 		glUseProgram(p);
-		glUniform4i(L(p, "u_rect"), x, y, w, h), glUniform1i(L(p, "u_layer"), layer), glUniform2i(L(p, "u_to"), last ? x : 0, last ? y : 0), glUniform1i(L(p, "u_pad"), last ? pad : 0);
+		glUniform4i(L(p, "u_rect"), x, y, w, h), glUniform1i(L(p, "u_layer"), layer), glUniform2i(L(p, "u_to"), last ? x : 0, last ? y : 0);
 		glBindTextureUnit(0, i > 0 ? mid[i - 1] : 0), glBindTextureUnit(1, i > 1 ? mid[i - 2] : 0);
 		glBindTextureUnit(layer < 0 ? 2 : 3, pic);
-		glBindImageTexture(0, last ? tags : mid[i], 0, GL_FALSE, last ? std::max(layer, 0) : 0, GL_WRITE_ONLY, last ? GL_RGBA8 : GL_RGBA16F);
-		glDispatchCompute((w + 7) / 8, (h + 7) / 8, 1);
-		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+		if (last && layer >= 0) glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tags, 0, layer);
+		else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, last ? tags : mid[i], 0);
+		if (last) glViewport(x + pad, y + pad, w - 2 * pad, h - 2 * pad); else glViewport(0, 0, w, h);
+		fs_pass();
 	}
 	return true;
 }

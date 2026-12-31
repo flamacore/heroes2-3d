@@ -9,6 +9,7 @@
 #include "passes.h"
 #include "rt.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <thread>
 #include <unordered_map>
@@ -26,9 +27,10 @@ static V3 norm(V3 a) { float l = sqrtf(dot(a, a)); return l > 0 ? a * (1 / l) : 
 // ---------------------------------------------------------------- state
 static GLuint p_compose, p_height, p_ground, p_gshadow, p_sea, p_card, p_cshadow, p_ao, p_blur, p_light, p_shaft, p_down, p_up, p_tone, p_taa, p_sharp,
 	p_battle, p_grass, p_guide, p_fxg, p_focus, p_dof, p_dofmix, p_smoke, p_fogs;
-static GLuint s_vao, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
+static GLuint s_vao, s_cards, s_inst, s_inst_wet, s_shadow_sampler, s_nodepth_fbo;
 static size_t s_inst_size;
-static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_bare, t_hexes, t_fog, t_noise, t_vol, t_atlas, t_shape;
+#define CARD (g_mobile ? 6 * 6 * 6 : 6 * 12 * 12) // corners of a picture: CARD_VS
+static GLuint t_hgt[2], t_shore[2], t_flow[2], t_cell, t_tiles, t_paint, t_bare, t_hexes, t_fog, t_noise, t_rand, t_vol, t_atlas, t_shape;
 static uint32_t s_map;
 static int s_mapw, s_maph, s_level = -1;
 static Target t_scene, t_mirror, t_shadow, t_ao, t_ao2, t_fogs, t_smoke, t_blur, t_hdr, t_shaft, t_ldr, t_hist[2], t_out, t_guide, t_fx, t_dlss, t_focus[2], t_dofh, t_dof, t_bloom[6];
@@ -66,7 +68,12 @@ static void target(Target& t, int w, int h, std::initializer_list<GLenum> f, GLe
 	t.resize(std::max(w, 1), std::max(h, 1));
 }
 static void bind_target(Target& t) { glBindFramebuffer(GL_FRAMEBUFFER, t.fbo); glViewport(0, 0, t.w, t.h); }
-static void fs_pass() { glBindVertexArray(s_vao); glDrawArrays(GL_TRIANGLES, 0, 3); }
+void fs_pass() { glBindVertexArray(s_vao); glDrawArrays(GL_TRIANGLES, 0, 3); }
+static void cards_from(GLuint buffer, int first) // the sprites to be drawn next: CARD_VS
+{
+	glBindVertexArray(s_cards), glBindBuffer(GL_ARRAY_BUFFER, buffer);
+	for (int i = 0; i < 7; i++) glEnableVertexAttribArray(i), glVertexAttribDivisor(i, 1), glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, sizeof(Inst), (void*)(first * sizeof(Inst) + i * 16));
+}
 static void clear_target(Target& t, float v) { float c[4] = { v, v, v, v }; for (int i = 0; i < t.n; i++) glClearNamedFramebufferfv(t.fbo, GL_COLOR, i, c); }
 
 static GLuint map_texture(GLenum fmt, int w, int h, GLenum filter, int levels = 1, GLenum wrap = GL_CLAMP_TO_EDGE)
@@ -104,6 +111,10 @@ static void make_noise() // 256 x 256, tileable: 5 octaves of value noise, two o
 	t_noise = map_texture(GL_RG8, 256, 256, GL_LINEAR, 1, GL_REPEAT);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glTextureSubImage2D(t_noise, 0, 0, 0, 256, 256, GL_RG, GL_UNSIGNED_BYTE, o.data());
+	uint32_t r = 1;
+	for (int i = 0; i < 65536; i++) r = r * 1664525u + 1013904223u, o[i] = r >> 24;
+	t_rand = map_texture(GL_R8, 256, 256, GL_LINEAR, 1, GL_REPEAT);
+	glTextureSubImage2D(t_rand, 0, 0, 0, 256, 256, GL_RED, GL_UNSIGNED_BYTE, o.data());
 }
 
 static void make_volume() // 64^3, tileable: billows (cells of 1/4, 1/8, 1/16), and finer ones
@@ -171,22 +182,21 @@ void hd_init()
 	p_taa = program("taa", std::string(REPROJ) + TAA_FS), p_guide = program("guides", std::string(REPROJ) + GUIDE_FS), p_fxg = program("trace inputs", FXG_FS);
 	p_nr = program("neural stability", std::string(REPROJ) + NR_FS);
 	p_focus = program("focus", FOCUS_FS), p_dof = program("depth of field", DOF_FS), p_dofmix = program("depth of field mix", DOFMIX_FS), p_smoke = program("smoke", SMOKE_FS), p_fogs = program("fog of war", FOG_FS);
-	glCreateVertexArrays(1, &s_vao);
-	glCreateBuffers(1, &s_inst), glCreateBuffers(1, &s_inst_wet);
-	glCreateSamplers(1, &s_shadow_sampler);
+	glGenVertexArrays(1, &s_vao), glGenVertexArrays(1, &s_cards);
+	glGenBuffers(1, &s_inst), glGenBuffers(1, &s_inst_wet);
+	glGenSamplers(1, &s_shadow_sampler);
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 	glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), glSamplerParameteri(s_shadow_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	for (int n = ATLAS_LAYERS; n >= 0; n--) { // (no room for all of it: it starts over more often; for none: the map and the battles stay flat)
 		g_atlas_layers = n;
-		if (!n || gl_has(t_atlas = map_array(GL_RGBA8, ATLAS, ATLAS, n, GL_LINEAR))) break;
-		glDeleteTextures(1, &t_atlas);
+		if (!n || (t_atlas = map_array(GL_RGBA8, ATLAS, ATLAS, n, GL_LINEAR))) break;
 	}
 	if (g_atlas_layers < ATLAS_LAYERS) logf("room for %d of %d layers of pictures", (int)g_atlas_layers, ATLAS_LAYERS);
 	t_shape = map_array(GL_RGB8, SHAPE, SHAPE, MAX_SHAPES, GL_LINEAR);
 	t_hexes = map_texture(GL_RGBA32F, HEX_W, HEX_H, GL_NEAREST);
 	make_noise(), make_volume();
-	glCreateFramebuffers(1, &s_nodepth_fbo), glCreateFramebuffers(1, &s_comp.fbo);
+	glGenFramebuffers(1, &s_nodepth_fbo), glGenFramebuffers(1, &s_comp.fbo);
 }
 
 // ---------------------------------------------------------------- the scene for the ray tracer
@@ -462,7 +472,7 @@ static int art_tags(const World& w) // the filter for this picture, once it has 
 	if (need > layers) {
 		glDeleteTextures(1, &t_tags), s_tagged.clear();
 		t_tags = map_array(GL_RGBA8, ATLAS, ATLAS, layers = need, GL_NEAREST);
-		if (!gl_has(t_tags)) { logf("no memory for the art filter"), bad = true; return 0; }
+		if (!t_tags) { logf("no memory for the art filter"), bad = true; return 0; }
 	}
 	for (const Spr& s : w.spr) if (int& had = s_tagged[pic_key(s.u, s.v, s.layer)]; had != f) {
 		if (!art_filter(f, t_atlas, s.layer, s.u - 1, s.v - 1, s.w + 2, s.h + 2, t_tags)) { bad = true; return 0; }
@@ -490,9 +500,8 @@ static void raise(const World& f) // the ground's relief, from its picture
 	if (s_comp.want != up) drop_relief();
 	s_comp.raised = true, s_comp.bumps = r.bumps, s_comp.own = r.own, s_comp.want = up;
 	if (!s_comp.high) for (s_comp.up = up; s_comp.up; s_comp.up--) { // (0: no room for it)
-		s_comp.high = map_texture(GL_R16, s_comp.w * s_comp.up, s_comp.h * s_comp.up, GL_LINEAR, 7);
-		if (gl_has(s_comp.high)) { glTextureParameterf(s_comp.high, GL_TEXTURE_MAX_ANISOTROPY, 1.f), glCreateFramebuffers(1, &s_comp.high_fbo), glNamedFramebufferTexture(s_comp.high_fbo, GL_COLOR_ATTACHMENT0, s_comp.high, 0); break; }
-		glDeleteTextures(1, &s_comp.high), s_comp.high = 0;
+		s_comp.high = map_texture(!g_es || gl_extension("GL_EXT_texture_norm16") ? GL_R16 : GL_R16F, s_comp.w * s_comp.up, s_comp.h * s_comp.up, GL_LINEAR, 7);
+		if (s_comp.high) { glTextureParameterf(s_comp.high, GL_TEXTURE_MAX_ANISOTROPY, 1.f), glGenFramebuffers(1, &s_comp.high_fbo), glNamedFramebufferTexture(s_comp.high_fbo, GL_COLOR_ATTACHMENT0, s_comp.high); break; }
 	}
 	if (!s_comp.high) return;
 	glBindFramebuffer(GL_FRAMEBUFFER, s_comp.high_fbo);
@@ -517,13 +526,12 @@ static void compose(const World& f, int filter) // the ground's picture, a texel
 		s_comp.w = std::max(w, s_comp.w), s_comp.h = std::max(h, s_comp.h);
 		glDeleteTextures(2, s_comp.tex), glDeleteTextures(1, &s_comp.tags), s_comp.tags = 0;
 		drop_relief();
-		const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
 		for (int i = 0; i < 2; i++) {
 			s_comp.tex[i] = map_texture(GL_RGBA8, s_comp.w, s_comp.h, GL_LINEAR, 7);
 			glTextureParameterf(s_comp.tex[i], GL_TEXTURE_MAX_ANISOTROPY, 8.f);
-			glNamedFramebufferTexture(s_comp.fbo, bufs[i], s_comp.tex[i], 0);
+			glNamedFramebufferTexture(s_comp.fbo, GL_COLOR_ATTACHMENT0 + i, s_comp.tex[i]);
 		}
-		glNamedFramebufferDrawBuffers(s_comp.fbo, 2, bufs);
+		glNamedFramebufferDrawBuffers(s_comp.fbo, 2);
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, s_comp.fbo);
 	glViewport(0, 0, s_comp.w, s_comp.h);
@@ -572,7 +580,7 @@ static void scene_uniforms(GLuint p, int w, int h, float jx, float jy, float tim
 	glUniform4f(L(p, "u_lev"), (float)s_mapw, (float)s_maph, (float)s_level, cfg.detail);
 	glUniform1f(L(p, "u_tall"), thing_height());
 	glUniform1f(L(p, "u_crisp"), cfg.sharpen * 1.6f);
-	glBindTextureUnit(0, t_hgt[s_level]), glBindTextureUnit(1, s_comp.tex[0]), glBindTextureUnit(2, s_comp.tex[1]), glBindTextureUnit(3, t_cell), glBindTextureUnit(6, t_shore[s_level]), glBindTextureUnit(7, t_flow[s_level]);
+	glBindTextureUnit(15, t_rand), glBindTextureUnit(0, t_hgt[s_level]), glBindTextureUnit(1, s_comp.tex[0]), glBindTextureUnit(2, s_comp.tex[1]), glBindTextureUnit(3, t_cell), glBindTextureUnit(6, t_shore[s_level]), glBindTextureUnit(7, t_flow[s_level]);
 }
 static void set_common(GLuint p, int vw, int vh, int tw, int th)
 {
@@ -602,9 +610,7 @@ static void prof(const char* what)
 	static const bool on = getenv("HD2D_BENCH") && atoi(getenv("HD2D_BENCH")) == 2;
 	if (!on) return;
 	glFinish();
-	LARGE_INTEGER q, hz;
-	QueryPerformanceCounter(&q), QueryPerformanceFrequency(&hz);
-	const double t = q.QuadPart * 1000.0 / hz.QuadPart;
+	const double t = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	if (what) {
 		auto it = std::find_if(s_prof.v.begin(), s_prof.v.end(), [&](auto& x) { return !strcmp(x.first, what); });
 		if (it == s_prof.v.end()) it = s_prof.v.insert(it, { what, t - s_prof.last });
@@ -857,7 +863,6 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 			glNamedBufferSubData(s_inst, 0, raster.size() * sizeof(Inst), raster.data());
 		} else glNamedBufferSubData(s_inst, 0, in.size() * sizeof(Inst), in.data());
 	}
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
 	if (!town) { compose(b, filter); raise(b); }
 
 	prof("sprites");
@@ -883,23 +888,25 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	// rays.xyz + rays.w p; in the middle that is the sun's own direction. (A town is a space of its own: parallel.)
 	const float meet = town ? 0 : std::clamp(-sun.z / s_cam.dist, .7f / least, .7f / most);
 	const float rays[4] = { sun.x, sun.y, sun.z + meet * s_cam.dist, -meet };
-	if (s_shadow_ok) {
+	static uint32_t shadow_of;
+	static int shadow_age, shadow_level;
+	const uint32_t place = town ? town->set * 64 + town->id : b.map->id;
+	if (s_shadow_ok && (!g_mobile || ++shadow_age >= (town ? 10 : 3) || shadow_of != place || shadow_level != b.z)) { // a phone draws it every third time: what moves in it does so slowly
+		shadow_age = 0, shadow_of = place, shadow_level = b.z;
 		float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
 		for (const V3& p : seen) {
 			const float w = 1 - meet * dot(p, sunw), a = dot(p, lr) / w, b_ = dot(p, lu) / w;
 			a0 = std::min(a0, a), a1 = std::max(a1, a), b0 = std::min(b0, b_), b1 = std::max(b1, b_);
 		}
-		const int size = h.shadows >= 2 ? 4096 : 2048;
+		const int size = g_mobile ? 1024 : h.shadows >= 2 ? 4096 : 2048;
 		const float ea = (a1 - a0) / size, eb = (b1 - b0) / size, ma = dot(mid, lr), mb = dot(mid, lu); // whole texels, or shadows crawl as the view scrolls
 		a0 = floorf((a0 + ma) / ea) * ea - ma, a1 = a0 + ea * size, b0 = floorf((b0 + mb) / eb) * eb - mb, b1 = b0 + eb * size;
-		const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s }); // from view space: w = eye + x r + y u + z f
 		const V3 W = sunw * -meet;
 		const V3 rows[4] = { lr * (2 / (a1 - a0)) + W * (-(a0 + a1) / (a1 - a0)), lu * (2 / (b1 - b0)) + W * (-(b0 + b1) / (b1 - b0)), lf * (1 / 6000.f) + W * .5f, W };
 		const float at[4] = { -(a0 + a1) / (a1 - a0), -(b0 + b1) / (b1 - b0), .5f, 1 }; // in the middle
 		for (int i = 0; i < 4; i++) {
 			const V3& r = rows[i];
 			s_lworld[i] = r.x, s_lworld[4 + i] = r.y, s_lworld[8 + i] = r.z, s_lworld[12 + i] = at[i] - dot(r, mid);
-			s_lview[i] = dot(r, vr), s_lview[4 + i] = dot(r, vu), s_lview[8 + i] = dot(r, vf), s_lview[12 + i] = at[i] + dot(r, s_eye.e - mid);
 		}
 
 		target(t_shadow, size, size, {}, GL_DEPTH_COMPONENT32F);
@@ -922,9 +929,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		scene_uniforms(p_cshadow, size, size, 0, 0, time);
 		creature::bind();
 		glUniformMatrix4fv(L(p_cshadow, "u_lmat"), 1, GL_FALSE, s_lworld);
-		glUniform1i(L(p_cshadow, "u_base"), nd);
 		glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape);
-		for (int m = 2; m < 4 && nc > 0; m++) glUniform1i(L(p_cshadow, "u_mode"), m), glDrawArraysInstanced(GL_TRIANGLES, 0, 864, nc);
+		cards_from(s_inst, nd);
+		for (int m = 2; m < 4 && nc > 0; m++) glUniform1i(L(p_cshadow, "u_mode"), m), glDrawArraysInstanced(GL_TRIANGLES, 0, CARD, nc);
 		}
 		if (fight || town) {
 			const GLuint p = nature_program(true);
@@ -935,19 +942,30 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glDisable(GL_POLYGON_OFFSET_FILL);
 	}
 
+	const V3 vr = unturn({ 1, 0, 0 }), vu = unturn({ 0, -s_eye.s, s_eye.c }), vf = unturn({ 0, -s_eye.c, -s_eye.s }); // from view space: w = eye + x r + y u + z f
+	for (int i = 0; i < 4; i++) {
+		const V3 r = { s_lworld[i], s_lworld[4 + i], s_lworld[8 + i] };
+		s_lview[i] = dot(r, vr), s_lview[4 + i] = dot(r, vu), s_lview[8 + i] = dot(r, vf), s_lview[12 + i] = s_lworld[12 + i] + dot(r, s_eye.e);
+	}
 	prof("shadow map");
+	bool sea = false;
+	for (int y = b.wy * 8; y < (b.wy + b.wm) * 8 && y < land.sh && !sea && !town; y += 2)
+		for (int x = b.wx * 8; x < (b.wx + b.wn) * 8 && x < land.sw; x += 2) if (land.shore[(size_t)y * land.sw + x] > 0) { sea = true; break; }
+	const float broad = std::clamp(h.water_scale, .25f, 8.f);
+	static double tide; // broader waves roll slower; a clock of its own, or they would jump when the setting changes
+	if (sea) tide += dt / sqrtf(broad);
+	if (sea || town) fft_waves_update(town ? now : tide); // (before anything is drawn: it has targets of its own)
+	prof("waves");
 	// ---- the scene
-	if (t_scene.w != sw || t_scene.h != sh) glDeleteFramebuffers(1, &s_nodepth_fbo), glCreateFramebuffers(1, &s_nodepth_fbo); // (it would keep the old textures alive)
+	if (t_scene.w != sw || t_scene.h != sh) glDeleteFramebuffers(1, &s_nodepth_fbo), glGenFramebuffers(1, &s_nodepth_fbo); // (it would keep the old textures alive)
 	target(t_scene, sw, sh, { GL_RGBA8, GL_RGBA8, GL_RGBA16F, GL_RGBA16F, GL_RG32F, GL_RG16F, GL_R32F }, GL_DEPTH_COMPONENT32F); // (none of 16 bytes: at 4K the game often has no 127 MB left in one piece)
 	bind_target(t_scene);
 	clear_target(t_scene, 0);
 	float zero = 0;
 	glClearBufferfv(GL_DEPTH, 0, &zero);
 	glDisable(GL_CULL_FACE), glDisable(GL_BLEND), glEnable(GL_DEPTH_TEST), glDepthFunc(GL_GREATER), glDepthMask(GL_TRUE);
-	bool sea = false;
 	static std::vector<Inst> wet;
 	if (town) { // the painting's layers, then its buildings in the game's order over each other, then what stands before it
-		fft_waves_update(now, 1.f);
 		auto pass = [&](int what) {
 			const GLuint p = town_program(what);
 			scene_uniforms(p, sw, sh, jx, jy, time);
@@ -1026,22 +1044,15 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 
 	prof("grass");
 	// from here on: over what is there, in order
-	for (int i = 0; i < t_scene.n; i++) glNamedFramebufferTexture(s_nodepth_fbo, GL_COLOR_ATTACHMENT0 + i, t_scene.tex[i], 0);
-	GLenum bufs[8];
-	for (int i = 0; i < 8; i++) bufs[i] = GL_COLOR_ATTACHMENT0 + i;
-	glNamedFramebufferDrawBuffers(s_nodepth_fbo, t_scene.n, bufs);
-	glNamedFramebufferTexture(s_nodepth_fbo, GL_DEPTH_ATTACHMENT, fight ? t_scene.depth : 0, 0); // (a battle's things can be behind a tree)
-	glBindFramebuffer(GL_FRAMEBUFFER, s_nodepth_fbo);
+	for (int i = 0; i < t_scene.n; i++) glNamedFramebufferTexture(s_nodepth_fbo, GL_COLOR_ATTACHMENT0 + i, t_scene.tex[i]);
+	glNamedFramebufferDrawBuffers(s_nodepth_fbo, t_scene.n);
+	glNamedFramebufferTexture(s_nodepth_fbo, GL_DEPTH_ATTACHMENT, fight ? t_scene.depth : 0); // (a battle's things can be behind a tree)
+	if (!g_mobile) glBindFramebuffer(GL_FRAMEBUFFER, s_nodepth_fbo); // (a phone's chip would carry all of it out and in again)
+	else bind_target(t_scene);
 	glDepthMask(GL_FALSE);
 	if (!fight) glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND), glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	for (int y = b.wy * 8; y < (b.wy + b.wm) * 8 && y < land.sh && !sea; y += 2)
-		for (int x = b.wx * 8; x < (b.wx + b.wn) * 8 && x < land.sw; x += 2) if (land.shore[(size_t)y * land.sw + x] > 0) { sea = true; break; }
 	if (sea) {
-		const float broad = std::clamp(h.water_scale, .25f, 8.f);
-		static double tide; // broader waves roll slower; a clock of its own, or they would jump when the setting changes
-		tide += dt / sqrtf(broad);
-		fft_waves_update(tide, 1.f);
 		scene_uniforms(p_sea, sw, sh, jx, jy, time);
 		glUniform4f(L(p_sea, "u_quad"), gx0, gy0, gx0 + gcx * step, gy0 + gcy * step);
 		glUniform4f(L(p_sea, "u_sea"), h.wave_height * (under ? .4f : 1.f), h.foam * (under ? .5f : 1.f), h.water_clarity, std::min(power, 1.5f));
@@ -1062,20 +1073,18 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	relief(p_card, !fight && !town);
 	glUniform4f(L(p_card, "u_cardp"), night, h.relief, h.contact, h.lights > 0 ? 1.f : 0.f);
 	glBindTextureUnit(8, t_atlas), glBindTextureUnit(9, t_shape), glBindTextureUnit(12, t_tags);
-	glBindVertexArray(s_vao);
-	auto cards = [&](int mode, int base, int n, int verts) {
-		glUniform1i(L(p_card, "u_mode"), mode), glUniform1i(L(p_card, "u_base"), base);
-		if (n > 0) glDrawArraysInstanced(GL_TRIANGLES, 0, verts, n);
+	auto cards = [&](int mode, int base, int n, int verts, GLuint from) {
+		if (n > 0) cards_from(from, base), glUniform1i(L(p_card, "u_mode"), mode), glDrawArraysInstanced(GL_TRIANGLES, 0, verts, n);
 	};
-	cards(0, 0, nd, 864);
-	if (h.contact > 0) cards(4, nd, nc, 6);
+	cards(0, 0, nd, CARD, s_inst);
+	if (h.contact > 0) cards(4, nd, nc, 6, s_inst);
 	if (fight && fight->siege.town >= 0) { // who stands behind a wall shows through it
 		glDepthFunc(GL_LESS), glDepthMask(GL_FALSE), glUniform1f(L(p_card, "u_nearer"), 30.f);
-		cards(5, nd, nc, 864);
+		cards(5, nd, nc, CARD, s_inst);
 		glDepthFunc(GL_GREATER), glDepthMask(GL_TRUE), glUniform1f(L(p_card, "u_nearer"), 10.f);
 	}
-	cards(1, nd, nc, 864);
-	cards(0, nd + nc, np, 864);
+	cards(1, nd, nc, CARD, s_inst);
+	cards(0, nd + nc, np, CARD, s_inst);
 	// what stands at the water or on it, upside down: for the lighting of the water
 	wet.clear();
 	if (sea && h.mirror > 0 && !b.map->deck) for (int i = 0; i < nd + nc; i++) {
@@ -1093,11 +1102,9 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	clear_target(t_mirror, 0);
 	if (!wet.empty()) {
 		glNamedBufferData(s_inst_wet, wet.size() * sizeof(Inst), wet.data(), GL_STREAM_DRAW);
-		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst_wet);
 		bind_target(t_mirror);
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-		cards(6, 0, (int)wet.size(), 864);
-		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, s_inst);
+		cards(6, 0, (int)wet.size(), CARD, s_inst_wet);
 	}
 	glDisable(GL_BLEND);
 	}
@@ -1187,11 +1194,11 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	};
 	static double drift;
 	drift = fmod(drift + dt * std::max(h.cloud_speed, 0.f), 36000.);
-	const int part = 3, mw = std::max(1, sw / part), mh = std::max(1, sh / part);
+	const int part = 3, mw = g_mobile ? 1 : std::max(1, sw / part), mh = g_mobile ? 1 : std::max(1, sh / part);
 	const float shx = h.taa || dlss ? halton(fno % 16 + 1, 2) - .5f : 0, shy = h.taa || dlss ? halton(fno % 16 + 1, 3) - .5f : 0; // (over several pictures, all of its detail)
 	target(t_smoke, mw, mh, { GL_RGBA16F });
 	bind_target(t_smoke);
-	if (town || h.fog_smoke != 1 && clouds.empty() || fight && std::all_of(b.fog.begin(), b.fog.end(), [](uint8_t v) { return !v; })) { float none[4] = { 0, 0, 0, 1 }; glClearNamedFramebufferfv(t_smoke.fbo, GL_COLOR, 0, none); }
+	if (g_mobile || town || h.fog_smoke != 1 && clouds.empty() || fight && std::all_of(b.fog.begin(), b.fog.end(), [](uint8_t v) { return !v; })) { float none[4] = { 0, 0, 0, 1 }; glClearNamedFramebufferfv(t_smoke.fbo, GL_COLOR, 0, none); }
 	else {
 	set_common(p_smoke, sw, sh, mw, mh);
 	glUniform3f(L(p_smoke, "u_part"), shx, shy, (float)part);
@@ -1324,7 +1331,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	} else clear_target(t_shaft, 0);
 
 	prof("shafts");
-	for (int i = 0, bw = sw, bh = sh; i < 6; i++) bw = std::max(1, bw / 2), bh = std::max(1, bh / 2), target(t_bloom[i], bw, bh, { GL_RGBA16F });
+	for (int i = 0, bw = sw, bh = sh; i < 6; i++) bw = std::max(1, bw / 2), bh = std::max(1, bh / 2), target(t_bloom[i], bw, bh, { GLenum(g_mobile ? GL_R11F_G11F_B10F : GL_RGBA16F) });
 	const bool bloom = h.bloom > 0 && !h.debug;
 	if (bloom) {
 		for (int i = 0; i < 6; i++) {
@@ -1346,7 +1353,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 		glDisable(GL_BLEND);
 	} else clear_target(t_bloom[0], 0);
 
-	target(t_ldr, sw, sh, { GL_RGBA16F });
+	target(t_ldr, sw, sh, { GLenum(g_mobile ? GL_RGB10_A2 : GL_RGBA16F) });
 	bind_target(t_ldr);
 	set_common(p_tone, sw, sh, sw, sh);
 	tex(p_tone, 0, "u_src", lit), tex(p_tone, 1, "u_bloom", t_bloom[0].tex[0]), tex(p_tone, 2, "u_shafts", t_shaft.tex[0]);
@@ -1425,7 +1432,7 @@ GLuint hd_render(const World& a, const World& b, float t, int ow, int oh, double
 	prof("taa, sharpen");
 	s_prev = s_eye, s_prev_valid = true;
 	glDepthMask(GL_TRUE);
-	sprintf_s(s_stats, "no %u: %d,%d %dx%d tiles, level %d, day %d, %d flat, %d standing, %d path, %d lights, zoom %.2f, ground %.0f, sea %d, %dx%d, rt %d, aa %s (%s)", b.no, b.wx, b.wy, b.wn, b.wm, b.z, b.day, nd, nc, np, nl, g_zoom, gr, sea, sw, sh, rt, s_aa, rt_status());
+	snprintf(s_stats, sizeof s_stats, "no %u: %d,%d %dx%d tiles, level %d, day %d, %d flat, %d standing, %d path, %d lights, zoom %.2f, ground %.0f, sea %d, %dx%d, rt %d, aa %s (%s)", b.no, b.wx, b.wy, b.wn, b.wm, b.z, b.day, nd, nc, np, nl, g_zoom, gr, sea, sw, sh, rt, s_aa, rt_status());
 	if (!s_prof.v.empty()) {
 		std::string l;
 		for (auto& [n, ms] : s_prof.v) l += (l.empty() ? "" : ", ") + std::string(n) + " " + std::to_string(ms).substr(0, 5);

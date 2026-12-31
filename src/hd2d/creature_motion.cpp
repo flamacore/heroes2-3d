@@ -1,5 +1,6 @@
 #include "creature_motion.h"
 #include "creature_shader.h"
+#include "passes.h"
 namespace hd {
 
 namespace creature {
@@ -9,7 +10,7 @@ static uint32_t arena;
 static int mode, world;
 static double frameTime = 1.0 / 60;
 static int filter;
-static GLuint program, flow, poses, tags; // (tags: the filter's, of the poses)
+static GLuint motion, program, fbo, flow, poses, tags; // (tags: the filter's, of the poses)
 static bool unavailable;
 
 void reset()
@@ -37,16 +38,18 @@ static bool init()
 {
 	if (unavailable) return false;
 	if (program) return true;
-	program = gl_program("sprite animation", { { GL_COMPUTE_SHADER, CREATURE_CS } });
+	motion = gl_program("sprite motion", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, std::string("#define MOTION\n") + CREATURE_FS } });
+	program = gl_program("sprite animation", { { GL_VERTEX_SHADER, FS_VS }, { GL_FRAGMENT_SHADER, CREATURE_FS } });
+	glGenFramebuffers(1, &fbo);
 	auto array = [](GLuint& texture, GLenum format, int w, int h) {
 		texture = gl_texture(GL_TEXTURE_2D_ARRAY, format, w, h, capacity);
 		glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		return gl_has(texture);
+		return texture != 0;
 	};
-	if (!program || !array(flow, GL_RGBA16F, width / 4, height / 4) || !array(poses, GL_RGBA8, width, height)) {
+	if (!motion || !program || !array(flow, GL_RGBA16F, width / 4, height / 4) || !array(poses, GL_RGBA8, width, height)) {
 		logf("Sprite animation interpolation unavailable, keeping original sprites");
 		unavailable = true;
 		glDeleteTextures(1, &flow), glDeleteTextures(1, &poses);
@@ -67,35 +70,36 @@ static void generate(GLuint atlas, int index, const Track& track, const Crop& ar
 	const Spr& b = track.to;
 	const GLint source[] = { a.u, a.v, a.layer, b.u, b.v, b.layer };
 	const GLint crop[] = { left(a) - area.x, top(a) - area.y, a.w, a.h, left(b) - area.x, top(b) - area.y, b.w, b.h };
-	glUseProgram(program);
-	glUniform1i(L(program,"hdStack"), b.hdStack);
-	glUniform3iv(L(program, "src[0]"), 2, source);
-	glUniform4iv(L(program, "crop[0]"), 2, crop);
-	glUniform2i(L(program, "size"), area.w, area.h);
-	glUniform1i(L(program, "layer"), index);
-	if (b.windmill) { // its sails in both pictures, and where they'd be if they turned evenly
-		static constexpr float SAIL[] = { -.426f, 0, .426f }, EVEN = 1.5707963f / 3;
-		auto of = [&](int f, bool even) { return even ? EVEN * (f - 1) : SAIL[f % 3]; };
-		const float next = b.frame % 3 ? 0 : 1.5707963f;
-		glUniform2f(L(program, "hub"), a.mx - area.x, -a.my - area.y);
-		glUniform4f(L(program, "sails"), of(a.frame, false), of(b.frame, false) + next, of(a.frame, true), of(b.frame, true) + next);
-	}
-    glUniform1i(L(program, "rim"), b.windmill ? -2 : b.baseLayer && a.baseLayer ? -1 : b.adventure ? 0 : 3);
+	glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND);
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	glBindTextureUnit(8, atlas);
-	glBindTextureUnit(10, flow);
-	glBindImageTexture(0, flow, 0, GL_FALSE, index, GL_WRITE_ONLY, GL_RGBA16F);
-	glBindImageTexture(1, poses, 0, GL_FALSE, index, GL_WRITE_ONLY, GL_RGBA8);
-	glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+	auto pass = [&](GLuint program, GLuint to, int w, int h) {
+		glUseProgram(program);
+		glUniform1i(L(program,"hdStack"), b.hdStack);
+		glUniform3iv(L(program, "src[0]"), 2, source);
+		glUniform4iv(L(program, "crop[0]"), 2, crop);
+		glUniform2i(L(program, "size"), area.w, area.h);
+		glUniform1i(L(program, "layer"), index);
+		if (b.windmill) { // its sails in both pictures, and where they'd be if they turned evenly
+			static constexpr float SAIL[] = { -.426f, 0, .426f }, EVEN = 1.5707963f / 3;
+			auto of = [&](int f, bool even) { return even ? EVEN * (f - 1) : SAIL[f % 3]; };
+			const float next = b.frame % 3 ? 0 : 1.5707963f;
+			glUniform2f(L(program, "hub"), a.mx - area.x, -a.my - area.y);
+			glUniform4f(L(program, "sails"), of(a.frame, false), of(b.frame, false) + next, of(a.frame, true), of(b.frame, true) + next);
+		}
+		glUniform1i(L(program, "rim"), b.windmill ? -2 : b.baseLayer && a.baseLayer ? -1 : b.adventure ? 0 : 3);
+		glUniform1f(L(program, "phase"), (float)step / track.steps);
+		glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, to, 0, index);
+		glViewport(0, 0, w, h);
+		fs_pass();
+	};
 	if (!track.rendered && !b.windmill) {
-		glUniform1f(L(program, "phase"), 0);
 		// Small sprites need separate motion samples for adjacent limbs.
-		const int span = std::max(area.w, area.h) <= 96 ? 32 : 64;
-		glDispatchCompute((area.w + span-1) / span, (area.h + span-1) / span, 1);
-		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+		const int span = std::max(area.w, area.h) <= 96 ? 4 : 8;
+		pass(motion, flow, (area.w + span-1) / span, (area.h + span-1) / span);
 	}
-	glUniform1f(L(program, "phase"), (float)step / track.steps);
-	glDispatchCompute((area.w + 15) / 8, (area.h + 15) / 8, 1);
-	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+	glBindTextureUnit(10, flow);
+	pass(program, poses, area.w + 8, area.h + 8);
 	if (!art_tagged(filter)) return;
 	if (!tags) tags = gl_texture(GL_TEXTURE_2D_ARRAY, GL_RGBA8, width, height, capacity);
 	art_filter(filter, poses, index, 0, 0, area.w + 8, area.h + 8, tags);

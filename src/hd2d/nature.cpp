@@ -120,7 +120,7 @@ void oak(int kind) // 0 .. 2: leafy; 3: dead; 4: a willow
 			quad(a - s, b - s, b + s, a + s, n, .2f, .8f, STRAND, sh), quad(b - s, e - s * .6f, e + s * .6f, b + s, n, .8f, 1.5f, STRAND, sh);
 		}
 		leaves(tips, mid, H * .36f, 8, 30, H * .10f);
-	} else leaves(tips, mid, H * .36f, 8.6f, 96, H * .125f);
+	} else leaves(tips, mid, H * .36f, g_mobile ? 12 : 8.6f, g_mobile ? 48 : 96, H * .125f);
 }
 void pine()
 {
@@ -532,7 +532,7 @@ void main()
 	w.xy += a_n.w * s * vec2(sin(t * 1.9 + w.x * 0.03 + a_p.z * 0.02), cos(t * 1.6 + w.y * 0.035)) * (1.2 + 3.2 * gust);
 	v_o = a_p + a_at.xyz * 0.37, v_n = n, v_t = a_t.xy, v_mat = int(a_t.z + 0.5), v_shade = a_t.w, v_tint = a_tint.rgb, v_z = p.z;
 #ifdef SHADOW
-	gl_Position = u_lmat * vec4(w, 1.0);
+	gl_Position = clipLight(u_lmat * vec4(w, 1.0));
 #else
 	v_view = toView(w);
 	gl_Position = clip(v_view);
@@ -608,7 +608,14 @@ void main()
 		c = mix(c, u_top.rgb, u_top.a * smoothstep(0.55, 0.85, n.z + 0.3 * (a - 0.5)));
 	} else if (v_mat == 3) {
 		float s = stone(v_o), d = 0.8;
+#ifdef MOBILE // from the pixels beside it: a quarter of the noise
+		vec3 pa = dFdx(v_o), pb = dFdy(v_o), pn = cross(pa, pb);
+		float pl = max(length(pn), 1e-6);
+		pn /= pl;
+		vec3 g = clamp((dFdx(s) * cross(pb, pn) + dFdy(s) * cross(pn, pa)) / pl * d, -0.2, 0.2);
+#else
 		vec3 g = vec3(stone(v_o + vec3(d, 0, 0)), stone(v_o + vec3(0, d, 0)), stone(v_o + vec3(0, 0, d))) - s;
+#endif
 		n = normalize(n - (g - n * dot(g, n)) * 3.4);
 		float crack = abs(vnoise3(v_o * 0.045 + vnoise3(v_o * 0.13) * 0.8) - 0.5);
 		c = v_tint * (0.42 + 1.05 * s) * mix(0.55, 1.0, smoothstep(0.0, 0.035, crack));
@@ -678,13 +685,18 @@ void main()
 
 static void layout(GLuint vao, const GLuint* buf)
 {
-	glVertexArrayElementBuffer(vao, buf[1]);
-	glVertexArrayVertexBuffer(vao, 0, buf[0], 0, sizeof(Vtx));
+	glBindVertexArray(vao);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buf[1]);
+	glBindBuffer(GL_ARRAY_BUFFER, buf[0]);
 	const int at[3][2] = { { 3, 0 }, { 4, 12 }, { 4, 28 } };
-	for (int i = 0; i < 3; i++) glEnableVertexArrayAttrib(vao, i), glVertexArrayAttribFormat(vao, i, at[i][0], GL_FLOAT, GL_FALSE, at[i][1]), glVertexArrayAttribBinding(vao, i, 0);
-	for (int i = 3; i < 5; i++) glEnableVertexArrayAttrib(vao, i), glVertexArrayAttribFormat(vao, i, 4, GL_FLOAT, GL_FALSE, (i - 3) * 16), glVertexArrayAttribBinding(vao, i, 1);
-	glVertexArrayBindingDivisor(vao, 1, 1);
-	glVertexArrayVertexBuffer(vao, 1, buf[2], 0, sizeof(Plant));
+	for (int i = 0; i < 3; i++) glEnableVertexAttribArray(i), glVertexAttribPointer(i, at[i][0], GL_FLOAT, GL_FALSE, sizeof(Vtx), (void*)(size_t)at[i][1]);
+	for (int i = 3; i < 5; i++) glEnableVertexAttribArray(i), glVertexAttribDivisor(i, 1);
+}
+static void draw(GLuint plants, uint32_t first, uint32_t n, uint32_t from, uint32_t count) // n indices from first, for count plants from there; the vertex array is bound
+{
+	glBindBuffer(GL_ARRAY_BUFFER, plants);
+	for (int i = 0; i < 2; i++) glVertexAttribPointer(3 + i, 4, GL_FLOAT, GL_FALSE, sizeof(Plant), (void*)(from * sizeof(Plant) + i * 16));
+	glDrawElementsInstanced(GL_TRIANGLES, n, GL_UNSIGNED_INT, (void*)(size_t)(first * 4), count);
 }
 static void nature_init()
 {
@@ -707,8 +719,8 @@ static void nature_init()
 		box(0, 0, 0, 5, 5, 0, 1.6f, BRICK), box(0, 0, 0, 5, 5, 15, 17, BRICK), ring(0, 0, 5, .5f, 17, 24, BRICK, 8);
 		for (int i = 0; i < 4; i++) { const P3 d = { cosf(i * 1.5707963f), sinf(i * 1.5707963f), 0 }, s = { -d.y, d.x, 0 }, m = d * 4.f + P3{ 0, 0, 1.6f }; face(m - s * 3.4f, m + s * 3.4f, m + s * 3.4f + P3{ 0, 0, 13 }, m - s * 3.4f + P3{ 0, 0, 13 }, WINDOW); }
 	});
-	glCreateVertexArrays(1, &s_vao), glCreateBuffers(3, s_buf);
-	glNamedBufferStorage(s_buf[0], V.size() * sizeof(Vtx), V.data(), 0), glNamedBufferStorage(s_buf[1], I.size() * 4, I.data(), 0);
+	glGenVertexArrays(1, &s_vao), glGenBuffers(3, s_buf);
+	glNamedBufferData(s_buf[0], V.size() * sizeof(Vtx), V.data(), GL_STATIC_DRAW), glNamedBufferData(s_buf[1], I.size() * 4, I.data(), GL_STATIC_DRAW);
 	layout(s_vao, s_buf);
 	const std::string sc = SCENE, sh = std::string("#version 460 core\n#define SHADOW\n") + (SCENE + 18);
 	p_mesh = gl_program("nature", { { GL_VERTEX_SHADER, sc + MESH_VS }, { GL_FRAGMENT_SHADER, sc + GBUF + MESH_FS } });
@@ -738,7 +750,7 @@ void nature_draw(const MapData& m, const Siege& siege, float night) // the progr
 	glUniform4f(L(p, "u_top"), t[0] * dim[0], t[1] * dim[1], t[2] * dim[2], t[3]), glUniform1f(L(p, "u_hot"), m.ground == T_LAVA ? 1.f : 0.f);
 	glUniform1f(L(p, "u_night"), night);
 	glBindVertexArray(s_vao);
-	for (int i = 0; i < M_COUNT; i++) if (part[i].n && (i != M_TORCH || night > .1f)) glDrawElementsInstancedBaseInstance(GL_TRIANGLES, s_mesh[i].count, GL_UNSIGNED_INT, (void*)(size_t)(s_mesh[i].first * 4), part[i].n, part[i].first);
+	for (int i = 0; i < M_COUNT; i++) if (part[i].n && (i != M_TORCH || night > .1f)) draw(s_buf[2], s_mesh[i].first, s_mesh[i].count, part[i].first, part[i].n);
 	if (siege.town < 0 && !siege.ship) return;
 	const Style& s = siege.ship ? SHIP : STYLES[std::clamp(siege.town, 0, 5)];
 	static Siege was;
@@ -754,13 +766,13 @@ void nature_draw(const MapData& m, const Siege& siege, float night) // the progr
 		Plant at[G_COUNT];
 		const float flag[3] = { (siege.flag >> 16 & 255) / 255.f, (siege.flag >> 8 & 255) / 255.f, (siege.flag & 255) / 255.f }, *c[G_COUNT] = { s.stone, s.roof, s.wood, flag };
 		for (int g = 0; g < G_COUNT; g++) at[g] = { m.ox + (siege.ship ? SHIP_X : 0.f), (float)m.oy, 0, 0, c[g][0], c[g][1], c[g][2], 1, 0 };
-		if (!s_town_vao) glCreateVertexArrays(1, &s_town_vao), glCreateBuffers(3, s_town_buf), layout(s_town_vao, s_town_buf);
+		if (!s_town_vao) glGenVertexArrays(1, &s_town_vao), glGenBuffers(3, s_town_buf), layout(s_town_vao, s_town_buf);
 		glNamedBufferData(s_town_buf[0], V.size() * sizeof(Vtx), V.data(), GL_STATIC_DRAW), glNamedBufferData(s_town_buf[1], all.size() * 4, all.data(), GL_STATIC_DRAW), glNamedBufferData(s_town_buf[2], sizeof at, at, GL_STATIC_DRAW);
 		logf("town %d: %u triangles", siege.town, (unsigned)all.size() / 3);
 		V.clear();
 	}
 	glUniform4fv(L(p, "u_top"), 1, s.top);
 	glBindVertexArray(s_town_vao);
-	for (int g = 0; g < G_COUNT; g++) glDrawElementsInstancedBaseInstance(GL_TRIANGLES, first[g + 1] - first[g], GL_UNSIGNED_INT, (void*)(size_t)(first[g] * 4), 1, g);
+	for (int g = 0; g < G_COUNT; g++) draw(s_town_buf[2], first[g], first[g + 1] - first[g], g, 1);
 }
 }

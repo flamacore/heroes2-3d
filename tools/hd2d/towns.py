@@ -1,5 +1,5 @@
 # How deep the six paintings of the castles are, set by hand: what of each is sky and water, and which parts stand how far away.
-# Writes src/hd2d/towns.bin: our own numbers, nothing of the game's art. It needs the game's DATA/HEROES2.AGG (HEROES2_DATA=folder), because it follows the
+# Writes src/hd2d/towns_data.cpp: our own numbers, nothing of the game's art. It needs the game's DATA/HEROES2.AGG (HEROES2_DATA=folder), because it follows the
 # painted outlines. "towns.py FILE" also makes a picture of all depths.
 # Depth: 1 is the ground at the painting's lower edge; the ground goes away to a line at row H, above the painting.
 import sys,os,zlib,numpy as np,cv2
@@ -93,6 +93,9 @@ def town(k,bg=None):
     flow=cv2.GaussianBlur(flow,(0,0),1.5)
     return Z,sky,water,flow
 def art(k): a=agg.icn('TOWNBKG%d'%k)[0]; return np.array(agg.image(a[4],W,HH).convert('RGB'))
+def as_text(b): # the numbers as C++, for every compiler
+    b+=bytes(-len(b)%4); v=np.frombuffer(b,np.uint32)
+    return "// Made by tools/hd2d/towns.py: how far away each point of the six town paintings is, where their sky and water are, their\n// lit windows. Our own numbers, nothing of the game's art. First where each town's part begins, then the parts, each a zlib stream.\n#include <cstdint>\nnamespace hd { extern const uint32_t TOWNS_BIN[]; }\nconst uint32_t hd::TOWNS_BIN[] = {\n"+'\n'.join(','.join('%#x'%x for x in v[i:i+24])+',' for i in range(0,len(v),24))+'\n};\n'
 if __name__=='__main__':
     from concurrent.futures import ThreadPoolExecutor
     from lamps import lamps # after each town's planes: its windows, 8 bytes for each row of one
@@ -106,5 +109,5 @@ if __name__=='__main__':
         s=bg*(1-sky[...,None]*.7)+np.array([255,0,255])*sky[...,None]*.7; s=s*(1-water[...,None]*.6)+np.array([0,255,255])*water[...,None]*.6
         return zlib.compress(out,9),np.concatenate([bg*.4+c*.6,s],1)
     with ThreadPoolExecutor(6) as e: r=list(e.map(one,range(6)))
-    b=np.cumsum([4*7]+[len(x[0]) for x in r]).astype(np.uint32).tobytes()+b''.join(x[0] for x in r); open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../src/hd2d/towns.bin'),'wb').write(b); print(len(b),'bytes')
+    b=np.cumsum([4*7]+[len(x[0]) for x in r]).astype(np.uint32).tobytes()+b''.join(x[0] for x in r); open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../src/hd2d/towns_data.cpp'),'w',newline='\n').write(as_text(b)); print(len(b),'bytes')
     if sys.argv[1:]: cv2.imwrite(sys.argv[1],np.concatenate([x[1] for x in r],0)[...,::-1].astype(np.uint8))

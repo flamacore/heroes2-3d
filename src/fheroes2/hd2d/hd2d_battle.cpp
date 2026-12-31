@@ -730,7 +730,7 @@ namespace
         const double time = hd::now();
         for ( uint32_t i = 0; i < count; ++i ) {
             const auto random = [i]( const uint32_t number ) { return static_cast<float>( hd2d::mix( i * 8 + number, 0x9E37 ) % 1000 ) / 1000.F; };
-            const double turn = time / ( 5 + 5 * random( 0 ) ) + random( 1 );
+            const double turn = time / static_cast<double>( 5 + 5 * random( 0 ) ) + static_cast<double>( random( 1 ) );
             const float progress = static_cast<float>( turn - std::floor( turn ) );
             const fheroes2::Image & image = images[i % images.size()];
 
@@ -949,7 +949,7 @@ namespace
             break;
         }
 
-        if ( place.foot == 0 ) {
+        if ( place.foot <= 0 ) {
             place.foot = bottom;
         }
         if ( battle->part.thing == hd2d::BattleThing::ANYTHING || battle->part.thing == hd2d::BattleThing::ON_CELL ) {

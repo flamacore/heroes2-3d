@@ -3,7 +3,42 @@
 #include "gfx.h"
 #include "rt.h"
 #include <algorithm>
+#ifdef _WIN32
+#include "win.h"
 namespace hd {
+
+// EXT_memory_object, EXT_semaphore and their Windows halves
+#define GL_DEVICE_LUID_EXT 0x9599
+#define GL_DEDICATED_MEMORY_OBJECT_EXT 0x9581
+#define GL_HANDLE_TYPE_D3D12_RESOURCE_EXT 0x958A
+#define GL_HANDLE_TYPE_D3D12_FENCE_EXT 0x9594
+#define GL_D3D12_FENCE_VALUE_EXT 0x9595
+#define GL_LAYOUT_GENERAL_EXT 0x958D
+#define EXTRA(X) \
+	X(void, GetUnsignedBytevEXT, (GLenum, GLubyte*)) \
+	X(void, CreateMemoryObjectsEXT, (GLsizei, GLuint*)) \
+	X(void, DeleteMemoryObjectsEXT, (GLsizei, const GLuint*)) \
+	X(void, MemoryObjectParameterivEXT, (GLuint, GLenum, const GLint*)) \
+	X(void, ImportMemoryWin32HandleEXT, (GLuint, uint64_t, GLenum, void*)) \
+	X(void, BufferStorageMemEXT, (GLenum, GLsizeiptr, GLuint, uint64_t)) \
+	X(void, TexStorageMem2DEXT, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLuint, uint64_t)) \
+	X(void, GenSemaphoresEXT, (GLsizei, GLuint*)) \
+	X(void, DeleteSemaphoresEXT, (GLsizei, const GLuint*)) \
+	X(void, ImportSemaphoreWin32HandleEXT, (GLuint, GLenum, void*)) \
+	X(void, SemaphoreParameterui64vEXT, (GLuint, GLenum, const uint64_t*)) \
+	X(void, SignalSemaphoreEXT, (GLuint, GLuint, const GLuint*, GLuint, const GLuint*, const GLenum*)) \
+	X(void, WaitSemaphoreEXT, (GLuint, GLuint, const GLuint*, GLuint, const GLuint*, const GLenum*))
+#define X(R, NAME, ARGS) static R (GL_APIENTRY* gl##NAME) ARGS;
+EXTRA(X)
+#undef X
+static bool load()
+{
+	if (!gl_extension("GL_EXT_memory_object_win32") || !gl_extension("GL_EXT_semaphore_win32")) return false;
+#define X(R, NAME, ARGS) if (!(gl##NAME = (R (GL_APIENTRY*) ARGS)gl_function("gl" #NAME))) return false;
+	EXTRA(X)
+#undef X
+	return true;
+}
 
 static H3rtShared* s_sh;
 static HANDLE s_map, s_go, s_ack, s_proc;
@@ -87,13 +122,13 @@ static void die(const char* why)
 static bool start()
 {
 	if (s_sh) return true;
-	if (!GLEW_EXT_memory_object_win32 || !GLEW_EXT_semaphore_win32) {
+	if (!load()) {
 		die("Unavailable: the OpenGL driver can't share images with D3D12");
 		return false;
 	}
 	const DWORD pid = GetCurrentProcessId();
 	char name[64];
-	sprintf_s(name, "Local\\H3RT_%lu", pid);
+	snprintf(name, sizeof name, "Local\\H3RT_%lu", pid);
 	s_map = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(H3rtShared), name);
 	s_sh = s_map ? (H3rtShared*)MapViewOfFile(s_map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(H3rtShared)) : nullptr;
 	if (!s_sh) {
@@ -105,9 +140,9 @@ static bool start()
 	GLubyte luid[8] = {};
 	glGetUnsignedBytevEXT(GL_DEVICE_LUID_EXT, luid);
 	memcpy(&s_sh->luid_low, luid, 4), memcpy(&s_sh->luid_high, luid + 4, 4);
-	sprintf_s(name, "Local\\H3RT_%lu_go", pid);
+	snprintf(name, sizeof name, "Local\\H3RT_%lu_go", pid);
 	s_go = CreateEventA(nullptr, FALSE, FALSE, name);
-	sprintf_s(name, "Local\\H3RT_%lu_ack", pid);
+	snprintf(name, sizeof name, "Local\\H3RT_%lu_ack", pid);
 	s_ack = CreateEventA(nullptr, FALSE, FALSE, name);
 
 	// the helper inherits a handle to us (and only that), to watch us and duplicate its handles into us
@@ -127,7 +162,7 @@ static bool start()
 		CloseHandle(f);
 	}
 	char cmd[96];
-	sprintf_s(cmd, "h3rt.exe %lu %llu", pid, (unsigned long long)(uintptr_t)self);
+	snprintf(cmd, sizeof cmd, "h3rt.exe %lu %llu", pid, (unsigned long long)(uintptr_t)self);
 	PROCESS_INFORMATION pi = {};
 	const BOOL ok = CreateProcessA(exe.c_str(), cmd, nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
 		g_dir.c_str(), &si.StartupInfo, &pi);
@@ -177,7 +212,7 @@ static bool import_images()
 			glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 		} else {
 			GLuint& t = s_img.tex[i - H3RT_INPUTS];
-			glGenTextures(1, &t);
+			glCreateTextures(GL_TEXTURE_2D, 1, &t);
 			glBindTexture(GL_TEXTURE_2D, t);
 			glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, out_fmt[i - H3RT_INPUTS], w, h, s_img.mem[i], 0);
 			glBindTexture(GL_TEXTURE_2D, 0);
@@ -200,9 +235,9 @@ static bool import_images()
 	glFinish();
 	for (int i = 0; i <= H3RT_IMAGES; i++) CloseHandle((HANDLE)(uintptr_t)s_sh->handle[i]);
 	auto fbo = [](GLuint& id, GLuint tex) {
-		glCreateFramebuffers(1, &id);
-		glNamedFramebufferTexture(id, GL_COLOR_ATTACHMENT0, tex, 0);
-		return glCheckNamedFramebufferStatus(id, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+		glGenFramebuffers(1, &id);
+		glNamedFramebufferTexture(id, GL_COLOR_ATTACHMENT0, tex);
+		return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 	};
 	bool ok = !refused && fbo(s_img.flip_fbo, s_img.flip) & fbo(s_img.out_fbo, s_img.tex[0]);
 	const GLenum err = refused ? refused : glGetError();
@@ -292,7 +327,7 @@ static void read_into(int i, GLuint fbo, GLenum att, GLenum fmt, GLenum type)
 static H3rtFrame& begin(int from, int to)
 {
 	const uint32_t n = ++s_frame;
-	GLuint64 v = 2ull * n - 1;
+	uint64_t v = 2ull * n - 1;
 	glSemaphoreParameterui64vEXT(s_img.sem, GL_D3D12_FENCE_VALUE_EXT, &v);
 	glSignalSemaphoreEXT(s_img.sem, to - from, s_img.buf + from, 0, nullptr, nullptr);
 	glFlush();
@@ -316,7 +351,7 @@ static bool finish(uint32_t n, int from, int to)
 		helper_lost("Stopped: the helper stopped answering (see h3rt.log)");
 		return false;
 	}
-	GLuint64 v = 2ull * n;
+	uint64_t v = 2ull * n;
 	glSemaphoreParameterui64vEXT(s_img.sem, GL_D3D12_FENCE_VALUE_EXT, &v);
 	GLenum lay[OUTPUTS];
 	std::fill(lay, lay + OUTPUTS, (GLenum)GL_LAYOUT_GENERAL_EXT);
@@ -368,3 +403,18 @@ bool rt_present(GLuint color_fbo, GLuint guide_fbo, GLuint target_fbo, int which
 	return true;
 }
 }
+#else // there is no helper for other systems
+namespace hd {
+const char* rt_status() { return ""; }
+bool rt_traces() { return false; }
+int rt_offer() { return 0; }
+void rt_get(int) {}
+bool rt_no_dlss5() { return false; }
+bool rt_dlss5_came() { return false; }
+int rt_dlss(int) { return 0; }
+bool rt_ready(int, int, int, int, int, int) { return false; }
+H3rtGeometry& rt_geometry() { static H3rtGeometry* g = new H3rtGeometry(); return *g; }
+bool rt_trace(GLuint, GLuint, const H3rtTrace&, bool, GLuint*) { return false; }
+bool rt_present(GLuint, GLuint, GLuint, int, float, float, bool, bool, const float*, float, float) { return false; }
+}
+#endif

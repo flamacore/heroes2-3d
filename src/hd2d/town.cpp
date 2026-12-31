@@ -16,6 +16,7 @@
 #include <cmath>
 #include <unordered_map>
 namespace hd {
+extern const uint32_t TOWNS_BIN[]; // towns_data.cpp
 
 constexpr int TOWNS = 6; // knight, barbarian, sorceress, warlock, wizard, necromancer
 constexpr int PANEL = 224, PANEL_W = 640; // the interface under the painting
@@ -83,17 +84,12 @@ static void light_up(const TownLand& land, int id, int w, int h, std::vector<uin
 		g.x = (g.x * g.n + (l.x + l.len * .5f) * l.len) / (g.n + l.len), g.y = (g.y * g.n + (l.y + .5f) * l.len) / (g.n + l.len), g.n += l.len;
 	}
 }
-static std::vector<uint8_t> data_of(int type) // towns.bin: where each town's part begins, then the parts, each a zlib stream
+static std::vector<uint8_t> data_of(int type) // TOWNS_BIN: where each town's part begins, then the parts, each a zlib stream
 {
 	std::vector<uint8_t> o;
-	HMODULE me;
-	GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (const char*)data_of, &me);
-	HRSRC r = FindResourceA(me, "TOWNS", (const char*)RT_RCDATA);
-	const uint8_t* p = r ? (const uint8_t*)LockResource(LoadResource(me, r)) : nullptr;
-	if (!p) return o;
-	const uint32_t* at_ = (const uint32_t*)p;
+	const uint32_t* at_ = TOWNS_BIN;
 	o.resize(10 + TOWN_W * TOWN_H * 6 + (1 << 18));
-	const int n = stbi_zlib_decode_buffer((char*)o.data(), (int)o.size(), (const char*)p + at_[type], at_[type + 1] - at_[type]);
+	const int n = stbi_zlib_decode_buffer((char*)o.data(), (int)o.size(), (const char*)TOWNS_BIN + at_[type], at_[type + 1] - at_[type]);
 	o.resize(n < 10 + TOWN_W * TOWN_H * 6 ? 0 : n);
 	return o;
 }
@@ -557,7 +553,7 @@ void main()
 	v_w = spot(p + u_at.xy, d);
 	if (u_how.x > 2.5) v_w.z = -v_w.z;
 #ifdef SHADOW
-	gl_Position = u_lmat * vec4(v_w, 1.0);
+	gl_Position = clipLight(u_lmat * vec4(v_w, 1.0));
 #else
 	gl_Position = clip(toView(v_w));
 #endif
@@ -714,7 +710,12 @@ void main()
 		const float L = 26.0;
 		float f = u_drift / L, a = fract(f), b = fract(f + 0.5);
 		vec2 way = vec2(1.0, 0.0), curl = vec2(vnoise(t * 0.012 + time * 0.008), vnoise(t * 0.012 + 40.0 - time * 0.006)) - 0.5;
-		vec3 c = mix(enlarge(t - way * (a - 0.5) * L + curl * (a - 0.5) * 9.0).rgb, enlarge(t - way * (b - 0.5) * L + curl * (b - 0.5) * 9.0).rgb, abs(a * 2.0 - 1.0));
+#ifdef MOBILE
+#define CLOUDS plain
+#else
+#define CLOUDS enlarge
+#endif
+		vec3 c = mix(CLOUDS(t - way * (a - 0.5) * L + curl * (a - 0.5) * 9.0).rgb, CLOUDS(t - way * (b - 0.5) * L + curl * (b - 0.5) * 9.0).rgb, abs(a * 2.0 - 1.0));
 		o_color = o_albedo = vec4(c, 1.0), o_normal = vec4(0.0, 0.0, -1.0, 1.0), o_emit = vec4(0.0), o_depth = vec4(toView(v_w).z, 5.0, 0.0, 1.0), o_more = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	}
@@ -793,6 +794,14 @@ uint32_t town_colour(int x, int y) { return s_cols[(size_t)y * (TOWN_MW / 16) + 
 static uint32_t s_up_id, s_up_set;
 static const TownLand* s_up_land;
 
+static GLenum fine() { return !g_es || gl_extension("GL_EXT_texture_norm16") ? GL_RGBA16 : GL_RGBA16F; }
+static void upload_fine(GLuint t, int x, int y, int w, int h, const uint16_t* p)
+{
+	if (fine() == GL_RGBA16) { glTextureSubImage2D(t, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_SHORT, p); return; }
+	std::vector<float> f((size_t)w * h * 4);
+	for (size_t i = 0; i < f.size(); i++) f[i] = p[i] / 65535.f;
+	glTextureSubImage2D(t, 0, x, y, w, h, GL_RGBA, GL_FLOAT, f.data());
+}
 static GLuint texture2d(GLenum f, int w, int h, int layers = 0)
 {
 	const GLuint t = gl_texture(layers ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, f, w, h, std::max(layers, 1));
@@ -822,8 +831,8 @@ void town_upload(const World& f, double t)
 {
 	const Town& o = *f.town;
 	if (!t_paint) {
-		t_paint = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_paint2 = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_deep2 = texture2d(GL_RGBA16, TOWN_MW, TOWN_MH), t_sky = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_deep = texture2d(GL_RGBA16, TOWN_MW, TOWN_MH), t_flow = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH);
-		t_parts = texture2d(GL_RGBA8, ROOM, ROOM, 2), t_shapes = texture2d(GL_RGBA16, ROOM, ROOM);
+		t_paint = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_paint2 = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_deep2 = texture2d(fine(), TOWN_MW, TOWN_MH), t_sky = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH), t_deep = texture2d(fine(), TOWN_MW, TOWN_MH), t_flow = texture2d(GL_RGBA8, TOWN_MW, TOWN_MH);
+		t_parts = texture2d(GL_RGBA8, ROOM, ROOM, 2), t_shapes = texture2d(fine(), ROOM, ROOM);
 	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	if (s_filter != cfg.town_filter) s_filter = cfg.town_filter, s_up_land = nullptr, s_up_set = 0, drop_programs(); // all of it again
@@ -831,8 +840,8 @@ void town_upload(const World& f, double t)
 	if (s_up_land != o.land.get()) {
 		const TownLand& l = *(s_up_land = o.land.get());
 		glTextureSubImage2D(t_paint, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.paint.data()), glTextureSubImage2D(t_sky, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.sky.data());
-		glTextureSubImage2D(t_deep, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_SHORT, l.deep.data()), glTextureSubImage2D(t_flow, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.flow.data());
-		glTextureSubImage2D(t_paint2, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.paint2.data()), glTextureSubImage2D(t_deep2, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_SHORT, l.deep2.data());
+		upload_fine(t_deep, 0, 0, TOWN_MW, TOWN_MH, l.deep.data()), glTextureSubImage2D(t_flow, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.flow.data());
+		glTextureSubImage2D(t_paint2, 0, 0, 0, TOWN_MW, TOWN_MH, GL_RGBA, GL_UNSIGNED_BYTE, l.paint2.data()), upload_fine(t_deep2, 0, 0, TOWN_MW, TOWN_MH, l.deep2.data());
 		const GLuint pics[3] = { t_paint, t_paint2, t_sky };
 		if (art_tagged(s_filter)) for (int i = 0; i < 3; i++) art_filter(s_filter, pics[i], -1, 0, 0, TOWN_MW, TOWN_MH, t_tags[i]);
 		s_cols.assign((TOWN_MW / 16) * (TOWN_MH / 16), 0);
@@ -863,7 +872,7 @@ void town_upload(const World& f, double t)
 			static std::vector<uint16_t> wide;
 			wide.resize((size_t)(p.w + 4) * (p.h + 4) * 4);
 			for (int b = 0; b < p.h + 4; b++) for (int a = 0; a < p.w + 4; a++) memcpy(&wide[((size_t)b * (p.w + 4) + a) * 4], &(*p.deep)[((size_t)std::clamp(b - 2, 0, p.h - 1) * p.w + std::clamp(a - 2, 0, p.w - 1)) * 4], 8);
-			glTextureSubImage2D(t_shapes, 0, s.u - 2, s.v - 2, p.w + 4, p.h + 4, GL_RGBA, GL_UNSIGNED_SHORT, wide.data());
+			upload_fine(t_shapes, s.u - 2, s.v - 2, p.w + 4, p.h + 4, wide.data());
 		}
 	}
 	for (size_t i = 0; i < o.parts.size(); i++) {
@@ -919,7 +928,7 @@ void town_draw(const World& f, int what, const TownLight& L, double t) // its pr
 		glUniform4f(from, (float)s.u, (float)s.v, 1.f / ROOM, 1.f / ROOM);
 		glUniform4f(at_, (float)q.x, (float)q.y, (float)q.w, (float)q.h);
 		if (what == TOWN_PARTS_SHADOW) grid(q.w, q.h, 4, 2, 0), grid(q.w, q.h, 4, 2, 1);
-		else grid(q.w, q.h, 3, what == TOWN_MIRROR ? 3.f : 2.f, 0);
+		else grid(q.w, q.h, g_mobile ? 5 : 3, what == TOWN_MIRROR ? 3.f : 2.f, 0);
 	}
 }
 

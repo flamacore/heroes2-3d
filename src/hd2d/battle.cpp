@@ -312,6 +312,11 @@ bool battle_pick(float u, float v, const std::vector<Body>& bodies, float& x, fl
 	x = std::clamp(x, 0.f, PAINT_W - 1.f), y = std::clamp(y, 0.f, PAINT_H - 1.f);
 	return true;
 }
+void battle_turn(float dx, float dy, float zoom)
+{
+	g_bcam_to.yaw = std::clamp(g_bcam_to.yaw - dx * .0035f, -.85f, .85f), g_bcam_to.pitch = std::clamp(g_bcam_to.pitch + dy * .0025f, -.42f, .7f);
+	g_bcam_to.zoom = std::clamp(g_bcam_to.zoom * zoom, .5f, 3.f);
+}
 bool battle_drag(const SDL_Event& e, int x, int y)
 {
 	static bool held, moved;
@@ -321,7 +326,7 @@ bool battle_drag(const SDL_Event& e, int x, int y)
 	switch (e.type) {
 	case SDL_MOUSEWHEEL:
 		if (!e.wheel.y || !picture_is_map(g_mouse_u, g_mouse_v)) return false;
-		g_bcam_to.zoom = std::clamp(g_bcam_to.zoom * powf(1.12f, (float)e.wheel.y), .5f, 3.f);
+		battle_turn(0, 0, powf(1.12f, (float)e.wheel.y));
 		return true;
 	case SDL_MOUSEBUTTONDOWN:
 		if (e.button.button != SDL_BUTTON_MIDDLE) return false;
@@ -336,7 +341,7 @@ bool battle_drag(const SDL_Event& e, int x, int y)
 		if (!held) return false;
 		if (!(e.motion.state & SDL_BUTTON_MMASK)) { held = false; return false; }
 		if (abs(x - lx) + abs(y - ly) > 2) moved = true;
-		g_bcam_to.yaw = std::clamp(g_bcam_to.yaw - (x - lx) * .0035f, -.85f, .85f), g_bcam_to.pitch = std::clamp(g_bcam_to.pitch + (y - ly) * .0025f, -.42f, .7f);
+		battle_turn((float)(x - lx), (float)(y - ly), 1);
 		lx = x, ly = y;
 		return true;
 	}

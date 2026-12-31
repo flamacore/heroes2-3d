@@ -1,13 +1,11 @@
 #pragma once
 namespace hd {
-// The first dispatch estimates local displacement at the midpoint once per pair.
-// The second resamples the two premultiplied images at the requested time.
-static const char* CREATURE_CS = R"(#version 460 core
-layout(local_size_x = 8, local_size_y = 8) in;
+// With MOTION it estimates local displacement at the midpoint, once per pair.
+// Without, it resamples the two premultiplied images at the requested time.
+static const char* CREATURE_FS = R"(
 layout(binding = 8) uniform sampler2DArray u_atlas;
 layout(binding = 10) uniform sampler2DArray u_flow;
-layout(rgba16f, binding = 0) writeonly uniform image2D flowOut;
-layout(rgba8, binding = 1) writeonly uniform image2D poseOut;
+out vec4 o;
 uniform ivec3 src[2]; // atlas x,y,layer
 uniform ivec4 crop[2]; // top left in common canvas, width and height
 uniform ivec2 size;
@@ -16,7 +14,7 @@ uniform int rim;
 uniform bool hdStack;
 uniform vec2 hub;
 uniform vec4 sails; // a windmill's: how they stand in both pictures (clockwise), and how they should
-uniform float phase; // zero for motion estimation
+uniform float phase;
 
 vec4 pixel(int i, vec2 p) {
 	vec2 q = p - vec2(crop[i].xy);
@@ -101,19 +99,16 @@ vec4 posePixel(int i, vec2 q) {
 	return crisp(i, q + smoothstep(vec2(0), vec2(1), f) - f);
 }
 void main() {
-	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 id = ivec2(gl_FragCoord.xy);
 	int grid = max(size.x,size.y) <= 96 ? 4 : 8;
 	ivec2 tiles = (size + grid-1) / grid;
-	if (phase == 0.0) {
-		if (any(greaterThanEqual(id, tiles))) return;
+#ifdef MOTION
 		vec2 p = vec2(id * grid) + 0.5*float(grid);
 		vec2 delta = midpointMotion(p + 0.5);
 		// Limit deformation when a small feature matches distant background.
 		delta *= min(1.0, (hdStack ? 2.5 : 6.0) / max(length(delta), 0.001));
-		imageStore(flowOut, id, vec4(delta, 0.0, 0.0));
-		return;
-	}
-	if (any(greaterThanEqual(id, size + 8))) return;
+		o = vec4(delta, 0.0, 0.0);
+#else
 	vec2 p = vec2(id - 4) + 0.5;
 	vec4 c = vec4(0.0);
 	if (rim == -2) {
@@ -156,7 +151,7 @@ void main() {
 			bool solid = pixel(frame,p).a >= .5;
 			if (solid ? colour.a < .52 : colour.a > .48)
 				colour = posePixel(frame, p + offset*(.46/max(.46,length(offset))));
-			imageStore(poseOut, id, colour);
+			o = colour;
 			return;
 		}
 		// Block smoothing can leave two copies of a fast, narrow stroke.
@@ -216,7 +211,8 @@ void main() {
 			}
 		}
 	}
-	imageStore(poseOut, id, c);
+	o = c;
+#endif
 }
 )";
 }

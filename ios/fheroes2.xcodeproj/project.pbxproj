@@ -191,6 +191,13 @@
 			);
 			target = EA54669329FE02FF00A9D8B2 /* fheroes2 */;
 		};
+		3D21D0012E7FCBD90045EDB9 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				LICENSE.txt,
+			);
+			target = EA54669329FE02FF00A9D8B2 /* fheroes2 */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -198,6 +205,8 @@
 		1B21D0C82E7FCBD90045EDB9 /* engine */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (1B21D3AD2E7FCCAC0045EDB9 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = engine; sourceTree = "<group>"; };
 		1B21D2652E7FCBD90045EDB9 /* fheroes2 */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (1B21D3AE2E7FCCC00045EDB9 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = fheroes2; sourceTree = "<group>"; };
 		1B21D26C2E7FCBD90045EDB9 /* resources */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = resources; sourceTree = "<group>"; };
+		3D21D0022E7FCBD90045EDB9 /* hd2d */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = hd2d; sourceTree = "<group>"; };
+		3D21D0032E7FCBD90045EDB9 /* imgui */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (3D21D0012E7FCBD90045EDB9 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); name = imgui; path = thirdparty/imgui; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -298,6 +307,8 @@
 				1B21D0932E7FCBD90045EDB9 /* dist */,
 				1B21D0C82E7FCBD90045EDB9 /* engine */,
 				1B21D2652E7FCBD90045EDB9 /* fheroes2 */,
+				3D21D0022E7FCBD90045EDB9 /* hd2d */,
+				3D21D0032E7FCBD90045EDB9 /* imgui */,
 				1B21D26C2E7FCBD90045EDB9 /* resources */,
 			);
 			name = src;
@@ -334,6 +345,8 @@
 				1B21D0932E7FCBD90045EDB9 /* dist */,
 				1B21D0C82E7FCBD90045EDB9 /* engine */,
 				1B21D2652E7FCBD90045EDB9 /* fheroes2 */,
+				3D21D0022E7FCBD90045EDB9 /* hd2d */,
+				3D21D0032E7FCBD90045EDB9 /* imgui */,
 				1B21D26C2E7FCBD90045EDB9 /* resources */,
 			);
 			name = fheroes2;
@@ -649,7 +662,10 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YGAPAZ55C3;
-				GCC_PREPROCESSOR_DEFINITIONS = __IPHONEOS__;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					__IPHONEOS__,
+					HD2D,
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -662,6 +678,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+				);
 				MTL_PREPROCESSOR_DEFINITIONS = __IPHONEOS__;
 				PRODUCT_BUNDLE_IDENTIFIER = com.drewbratcher.fheroes2;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -685,7 +708,10 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = YGAPAZ55C3;
-				GCC_PREPROCESSOR_DEFINITIONS = __IPHONEOS__;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					__IPHONEOS__,
+					HD2D,
+				);
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -698,6 +724,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Metal,
+					"-framework",
+					QuartzCore,
+				);
 				MTL_PREPROCESSOR_DEFINITIONS = __IPHONEOS__;
 				PRODUCT_BUNDLE_IDENTIFIER = com.drewbratcher.fheroes2;
 				PRODUCT_NAME = "$(TARGET_NAME)";

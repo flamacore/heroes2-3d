@@ -156,9 +156,14 @@ float sunShadow(vec3 p, vec3 n, float tag, float z)
 	float a = ign(gl_FragCoord.xy) * 6.2831853;
 	mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
 	float lit = 0.0;
-	for (int i = 0; i < 12; i++)
-		lit += texture(u_shadow, vec3(s.xy + rot * POISSON[i] * u_shadowp.y * texel, s.z - texel * 0.5));
-	lit /= 12.0;
+#ifdef MOBILE
+	const int N = 4;
+#else
+	const int N = 12;
+#endif
+	for (int i = 0; i < N; i++)
+		lit += texture(u_shadow, vec3(s.xy + rot * POISSON[i * 12 / N] * u_shadowp.y * texel, s.z - texel * 0.5));
+	lit /= float(N);
 	return mix(lit, 1.0, smoothstep(u_shadowp.z, u_shadowp.w, z));
 }
 // The unexplored land lies under smoke (SMOKE_FS); under it, a point is hidden by this much.
@@ -442,6 +447,7 @@ void main()
 		}
 	}
 	c = mix(c, u_cloud.x < -1.5 ? starField(u_eye.xy + rel.xy * (u_eye.z / max(-rel.z, 1.0))) : u_cloud.x < 0.0 ? vec3(0.0) : mix(vec3(0.045, 0.056, 0.088), vec3(0.150, 0.162, 0.205), smoothstep(6.0, 40.0, wp.z)) * u_cloud.y * u_day.z, hidden);
+#ifndef MOBILE
 	vec4 smoke = vec4(0.0); // it's drawn smaller; of the neighbours as far away as this
 	vec2 hp = gl_FragCoord.xy / u_part.z - 0.5 - u_part.xy, hf = fract(hp);
 	float hw = 0.0, zs = depthAt(u_depth, ivec2(gl_FragCoord.xy));
@@ -454,6 +460,7 @@ void main()
 	smoke /= hw;
 	c = c * smoke.a + smoke.rgb;
 	hidden = max(hidden, 1.0 - smoke.a);
+#endif
 	if (u_dim > 0.0) {
 		vec2 q = max(u_reach.xy - wp.xy, wp.xy - u_reach.zw);
 		float d = max(q.x, q.y);

@@ -13,13 +13,20 @@ vec3 toView(vec3 w, vec3 eye, vec3 sc)
 }
 vec3 toView(vec3 w) { return toView(w, u_eye.xyz, u_cam.xyw); }
 vec3 dirView(vec3 d) { d = turn(d, u_cam.w); return vec3(d.x, -d.y * u_cam.x + d.z * u_cam.y, -d.y * u_cam.y - d.z * u_cam.x); }
-vec4 clip(vec3 v) { return vec4(v.xy * u_cam.z * 2.0 / u_view.xy + u_view.zw * v.z, 16.0, v.z); }
+// The depth is 16 / distance: 1 in front, 0 far away (OpenGL makes that from z / w = -1 .. 1), and in a shadow map the light's own.
+vec4 clip(vec3 v) { return vec4(v.xy * u_cam.z * 2.0 / u_view.xy + u_view.zw * v.z, 32.0 - v.z, v.z); }
+vec4 clipLight(vec4 p) { return vec4(p.xy, 2.0 * p.z - p.w, p.w); }
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+#ifdef MOBILE
+layout(binding = 15) uniform sampler2D u_rand; // 256 x 256: one look instead of four sums
+float vnoise(vec2 p) { vec2 f = fract(p); return textureLod(u_rand, (floor(p) + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
+#else
 float vnoise(vec2 p)
 {
 	vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
+#endif
 float fbm(vec2 p)
 {
 	float s = 0.0, a = 0.5;
@@ -217,7 +224,7 @@ void main()
 	vec2 p = u_grid.xy + vec2(gl_VertexID >> 1, gl_InstanceID + (gl_VertexID & 1)) * u_grid.z;
 	float h = landHeight(p);
 #ifdef SHADOW
-	gl_Position = u_lmat * vec4(p, h, 1.0);
+	gl_Position = clipLight(u_lmat * vec4(p, h, 1.0));
 #else
 	v_n = vec3(landHeight(p - vec2(8, 0)) - landHeight(p + vec2(8, 0)), landHeight(p - vec2(0, 8)) - landHeight(p + vec2(0, 8)), 16.0);
 	v_w = vec3(p, h);
@@ -354,12 +361,19 @@ vec3 groundAt(vec2 p, vec2 dx, vec2 dy, bool fine, out float bump)
 {
 	vec2 sz = vec2(textureSize(u_comp, 0)), t = p - u_win.xy;
 	float px = max(length(dx), length(dy));
-	vec4 c = px < 0.95 ? cubicComp(t, sz) : textureGrad(u_comp, t / sz, dx / sz, dy / sz);
-	vec3 col = mix(bedAt(p), c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
+#ifdef MOBILE
+	const float FINE = 0.65; // from how many of its pixels a pixel of the screen on: its screen has few of ours, it shows only when zoomed in
+	bool soft = !fine;
+#else
+	const float FINE = 1.0;
+	bool soft = false;
+#endif
+	vec4 c = px < 0.95 && !soft ? cubicComp(t, sz) : textureGrad(u_comp, t / sz, dx / sz, dy / sz);
+	vec3 bed = c.a < 0.6 ? bedAt(p) : vec3(0.0), col = mix(bed, c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
 	float g = 0.0, l = dot(col, vec3(0.3, 0.6, 0.1));
 #ifdef ART
 	g_dx = dx, g_dy = dy;
-	if (fine && px < 1.0) c = mix(enlarge(t), c, smoothstep(0.8, 1.0, px)), col = mix(bedAt(p), c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
+	if (fine && px < FINE) c = mix(enlarge(t), c, smoothstep(0.8 * FINE, FINE, px)), col = mix(c.a < 0.6 ? bedAt(p) : bed, c.rgb / max(c.a, 0.02), smoothstep(0.02, 0.6, c.a));
 #endif
 	for (int k = 0; k < 3; k++) { // finer than the art, gone where it would be smaller than a pixel
 		float f = 0.5 * pow(2.1, float(k)), fade = clamp(1.6 - f * px * 1.6, 0.0, 1.0);
@@ -601,14 +615,20 @@ void main()
 // sprites: each a sheet of small squares that follows the thing's depth (record.cpp, make_shape)
 static const char* CARD_VS = R"(
 struct Inst { vec4 a, b, c, d, e, f, anchor; };
-layout(std430, binding = 0) readonly buffer Insts { Inst u_inst[]; };
+layout(location = 0) in vec4 a_a;
+layout(location = 1) in vec4 a_b;
+layout(location = 2) in vec4 a_c;
+layout(location = 3) in vec4 a_d;
+layout(location = 4) in vec4 a_e;
+layout(location = 5) in vec4 a_f;
+layout(location = 6) in vec4 a_anchor;
 layout(binding = 9) uniform sampler2DArray u_shape; // SHAPE x SHAPE: front, back, where it touches the ground: px north of the picture's lower edge
-uniform int u_base, u_mode;  // 0 what lies on the ground, 1 what stands, 2 its front and 3 its back as casters, 4 contact shadows, 5 seen through a wall, 6 upside down in the water
+uniform int u_mode;  // 0 what lies on the ground, 1 what stands, 2 its front and 3 its back as casters, 4 contact shadows, 5 seen through a wall, 6 upside down in the water
 uniform mat4 u_lmat;
 uniform float u_tall;        // a pixel of height, on the screen
 uniform float u_nearer;      // battles: before what is this much closer, or it would be cut by the ground
 uniform vec4 u_peye, u_pcam; // the camera of the last picture
-noperspective out vec2 v_uv; // atlas texels
+vec2 v_uv; // atlas texels
 flat out vec4 v_c, v_rect, v_anchor;
 flat out int v_fx;
 flat out vec4 v_line;
@@ -616,9 +636,15 @@ out vec3 v_view, v_n;
 out vec2 v_motion, v_q;
 flat out float v_lift, v_fade;
 out float v_h;                // over where it touches the ground (6)
-noperspective out vec2 v_pic; // px of the whole picture, from the left, from below
+vec2 v_pic;  // px of the whole picture, from the left, from below
 flat out vec3 v_whole;        // its size, its shape
+out vec3 v_uvw;               // both in straight lines over the screen, not over the thing: times w, and w itself (ES has no noperspective)
+out vec2 v_picw;
+#ifdef MOBILE
+const int N = 6; // cells of a picture each way: hd.cpp counts on it
+#else
 const int N = 12;
+#endif
 // What stands is seen just as it was painted: upright, not bent, as large as the place of its foot makes it, from any
 // angle. Its shape only says how far away each point is: the point slides along its own line of sight.
 // A: the foot's place, view space; p: on the picture from there (right, up); base: what of up is the ground before it;
@@ -641,9 +667,10 @@ vec2 place(vec2 p, vec4 e)
 	return e.xy + (e.w > 0.5 ? turn(vec3(r, 0.0), -u_cam.w).xy : r);
 }
 const vec2 Q[6] = vec2[](vec2(0, 0), vec2(1, 0), vec2(0, 1), vec2(0, 1), vec2(1, 0), vec2(1, 1));
-void main()
+void card()
 {
-	Inst s = u_inst[u_base + gl_InstanceID];
+	Inst s; // (one by one: Metal has no constructor)
+	s.a = a_a, s.b = a_b, s.c = a_c, s.d = a_d, s.e = a_e, s.f = a_f, s.anchor = a_anchor;
 	// a: the whole picture's left and lower edge on the map; its trimmed part's in it. b: the part's size, the whole's
 	// c: atlas place, layer, shape (-1: flat). d: how it moved since the last picture, its bits
 	// e: the point it stands on and is enlarged around; 1: it turns to the camera there. f: its outline
@@ -693,12 +720,18 @@ void main()
 		v_view = toView(w), before = toView(w - vec3(s.d.xy, 0.0), u_peye.xyz, u_pcam.xyw);
 	}
 	v_uv = s.c.xy + q * s.b.xy;
-	if (u_mode == 2 || u_mode == 3) { gl_Position = u_lmat * vec4(w, 1.0); return; }
+	if (u_mode == 2 || u_mode == 3) { gl_Position = clipLight(u_lmat * vec4(w, 1.0)); return; }
 	gl_Position = clip(v_view);
-	gl_Position.z *= v_view.z / max(v_view.z - u_nearer, 1.0);
+	gl_Position.z = 32.0 * v_view.z / max(v_view.z - u_nearer, 1.0) - v_view.z;
 	vec3 e = toView(w, u_peye.xyz, u_pcam.xyw), f = before; // its own move on the last picture
 	v_motion = (f.xy / max(f.z, 1.0) - e.xy / max(e.z, 1.0)) * u_pcam.z / u_view.xy;
 	if (s.d.w > 1.5) v_motion = vec2(8.0); // another picture than before: nothing of it to keep
+}
+void main()
+{
+	v_uv = v_pic = v_motion = v_q = vec2(0.0), v_view = v_n = v_whole = vec3(0.0), v_h = v_lift = v_fade = 0.0;
+	card();
+	v_uvw = vec3(v_uv, 1.0) * gl_Position.w, v_picw = v_pic * gl_Position.w;
 }
 )";
 // Negative layers select a temporary creature pose, shared by all raster passes.
@@ -725,14 +758,15 @@ vec4 TAG(ivec2 p) { return v_c.z < 0.0 ? texelFetch(u_ptags, ivec3(p, int(-v_c.z
 #endif
 )";
 static const char* CARD_FS = R"(
-noperspective in vec2 v_uv;
+in vec3 v_uvw;
+in vec2 v_picw;
+vec2 v_uv, v_pic;
 flat in int v_fx;
 flat in vec4 v_line;
 in vec3 v_view, v_n;
 in vec2 v_motion, v_q;
 flat in float v_lift, v_fade;
 in float v_h;
-noperspective in vec2 v_pic;
 flat in vec3 v_whole;
 layout(binding = 2) uniform sampler2D u_ckind;
 layout(binding = 9) uniform sampler2DArray u_shape;
@@ -749,10 +783,11 @@ vec4 structureAt(vec2 t) {
 float solid(vec2 t) { return any(lessThan(t, v_rect.xy)) || any(greaterThan(t, v_rect.xy + v_rect.zw)) ? 0.0 : structureAt(t).a; }
 float over(vec2 p) { return p.y - texture(u_shape, vec3(p / v_whole.xy, v_whole.z)).b * 255.0; } // px above where that column of it touches the ground
 #ifdef SHADOW
-void main() { if (structureAt(v_uv).a < 0.5 || v_fade > 0.6 || (v_fx & 64) != 0) discard; }
+void main() { v_uv = v_uvw.xy / v_uvw.z; if (structureAt(v_uv).a < 0.5 || v_fade > 0.6 || (v_fx & 64) != 0) discard; }
 #else
 void main()
 {
+	v_uv = v_uvw.xy / v_uvw.z, v_pic = v_picw / v_uvw.z;
 	if (u_mode == 4 && u_nearer == 0.0) { // the dark where a thing meets the ground: its own outline there, blurred
 		if ((v_fx & 64) != 0 || over(v_pic) > 44.0) discard; // (nothing to find so far above its edge)
 		float dark = 0.0, all = 0.0, an = hash(gl_FragCoord.xy) * 6.2832;
@@ -852,10 +887,15 @@ void main()
 	float relief = 0.0;
 	// the picture's own relief: bulging at the outline, brighter is higher
 	vec2 g = vec2(0.0);
-	for (int k = 0; k < 8; k++) {
+#ifdef MOBILE
+	const int EVERY = 2;
+#else
+	const int EVERY = 1;
+#endif
+	for (int k = 0; k < 8; k += EVERY) {
 		float an = float(k) * 0.7853982;
-		vec2 o = vec2(cos(an), sin(an));
-		vec4 s = structureAt(t + o * 1.6), s2 = structureAt(t + o * 4.0);
+		vec2 o = vec2(cos(an), sin(an)) * float(EVERY);
+		vec4 s = structureAt(t + o * (1.6 / float(EVERY))), s2 = structureAt(t + o * (4.0 / float(EVERY)));
 		g += o * ((s.a * 0.35 + s2.a * 0.5) * (flat_ ? 0.0 : 1.0) + dot(s.rgb + rgb * (1.0 - s.a), vec3(0.3, 0.6, 0.1)) * 1.2);
 	}
 	g *= 0.5 * u_cardp.y;

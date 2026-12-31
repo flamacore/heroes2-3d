@@ -290,6 +290,9 @@ namespace
 
 namespace hd2d
 {
+    bool startTestMap();
+    void openTestTown( const std::string & what );
+
     // HD2D_TOWN="race 0..5 [none|castle|all] [sea|boat]" opens a town of the map's first castle of this race.
     void openTestTown( const std::string & what )
     {

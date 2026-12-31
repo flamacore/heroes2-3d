@@ -1,8 +1,9 @@
 // The settings: their table, and heroes2-3d.ini in fheroes2's own folder.
-#include "win.h"
 #include "hd2d.h"
 #include "config.h"
+#include <SDL.h>
 #include <algorithm>
+#include <filesystem>
 #include <mutex>
 namespace hd {
 
@@ -152,58 +153,67 @@ bool config_set(const char* key, float v)
 		}
 	return false;
 }
+bool config_shown(const Opt& o) // ray tracing and the upscalers are Windows' alone, and some things are too much for a phone
+{
+	if (!o.key) {
+		for (const Opt* p = &o + 1; p < OPTS + N_OPTS && p->key; p++) if (config_shown(*p)) return true;
+		return false;
+	}
+	auto any = [&](std::initializer_list<const char*> l) { for (const char* k : l) if (!strncmp(o.key, k, strlen(k))) return true; return false; };
+#ifdef _WIN32
+	constexpr bool helper = true;
+#else
+	constexpr bool helper = false;
+#endif
+	return (helper || !any({ "rt", "dlss", "upscaler", "nr_" })) && !(g_mobile && any({ "fog_smoke", "cloud_", "star_", "volcano", "rt", "dlss", "upscaler", "nr_" }));
+}
+Config config_defaults()
+{
+	Config c;
+	if (g_mobile) c.render_scale = .5f, c.shadows = 1, c.ao = c.contact = c.shafts = 0, c.ground_quality = 0, c.fog_smoke = 0, c.volcano = 0;
+	for (const Opt& o : OPTS) if (o.key && !config_shown(o) && (!strcmp(o.key, "rt") || !strncmp(o.key, "dlss", 4))) c.*o.i = 0;
+	return c;
+}
 static std::string ini() { return g_own + "heroes2-3d.ini"; }
 void config_load()
 {
+	cfg = config_defaults();
 	FILE* f = fopen(ini().c_str(), "r");
-	if (!f) { // first start: at 4K the upscaler earns its keep, below that the native picture is sharper
-		DEVMODEA m = { };
-		m.dmSize = sizeof m;
-		if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &m)) cfg.dlss = m.dmPelsHeight > 1500 ? 2 : 1;
-	}
+	if (SDL_DisplayMode m; !f && cfg.dlss && !SDL_GetDesktopDisplayMode(0, &m)) cfg.dlss = m.h > 1500 ? 2 : 1; // first start: at 4K the upscaler earns its keep, below that the native picture is sharper
 	if (!f) { config_save(); return; }
 	char line[256], key[64];
 	float v;
 	while (fgets(line, sizeof line, f))
 		if (sscanf(line, " %63[a-z0-9_] = %f", key, &v) == 2 && !config_set(key, v)) logf("ini: unknown setting %s", key);
 	fclose(f);
+	const Config def = config_defaults();
+	for (const Opt& o : OPTS) if (o.key && !config_shown(o)) { if (o.i) cfg.*o.i = def.*o.i; else cfg.*o.f = def.*o.f; } // (a file from another computer)
 }
 void config_save()
 {
 	// Menu and window callbacks can both save. Never truncate the active file.
 	static std::mutex saves;
 	std::lock_guard<std::mutex> lock(saves);
-	const std::string path = ini();
-	char temp[MAX_PATH];
-	if (!GetTempFileNameA(g_own.c_str(), "h3d", 0, temp)) {
-		logf("ini: cannot create temporary file (%lu)", GetLastError());
-		return;
-	}
-	FILE* f = fopen(temp, "w");
-	if (!f) {
-		logf("ini: cannot write %s", temp);
-		DeleteFileA(temp);
-		return;
-	}
+	const std::string path = ini(), temp = path + ".new";
+	FILE* f = fopen(temp.c_str(), "w");
+	if (!f) { logf("ini: cannot write %s", temp.c_str()); return; }
 	fprintf(f, "; Heroes2 3D: Ctrl+O opens these settings in the game\n");
 	for (const Opt& o : OPTS)
 		if (!o.key) fprintf(f, "\n; %s\n", o.label);
 		else fprintf(f, "%s = %g\n", o.key, get(o));
 	const bool written = !ferror(f);
+	std::error_code e;
 	if (fclose(f) != 0 || !written) {
 		logf("ini: write failed, keeping %s", path.c_str());
-		DeleteFileA(temp);
+		std::filesystem::remove(temp, e);
 		return;
 	}
 	// Keep the previous settings beside the INI. A first save has no backup.
-	if (!CopyFileA(path.c_str(), (path + ".bak").c_str(), FALSE) && GetLastError() != ERROR_FILE_NOT_FOUND) {
-		logf("ini: backup failed (%lu), keeping %s", GetLastError(), path.c_str());
-		DeleteFileA(temp);
-		return;
-	}
-	if (!MoveFileExA(temp, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-		logf("ini: replacement failed (%lu), keeping %s", GetLastError(), path.c_str());
-		DeleteFileA(temp);
+	if (std::filesystem::exists(path, e)) std::filesystem::copy_file(path, path + ".bak", std::filesystem::copy_options::overwrite_existing, e);
+	if (!e) std::filesystem::rename(temp, path, e);
+	if (e) {
+		logf("ini: replacement failed (%s), keeping %s", e.message().c_str(), path.c_str());
+		std::filesystem::remove(temp, e);
 	}
 }
 
@@ -224,5 +234,7 @@ void config_preset(int level)
 	c.dof = level > 2 ? .2f : 0;
 	c.ground_3d = c.field_3d = level > 1;
 	c.ground_quality = level > 2 ? level - 1 : 0;
+	const Config def = config_defaults();
+	for (const Opt& o : OPTS) if (o.key && o.i && !config_shown(o)) c.*o.i = def.*o.i;
 }
 }

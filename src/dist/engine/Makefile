@@ -24,15 +24,36 @@ endif
 
 SOURCEDIR := ../../engine
 
+# The 3D renderer
+ifdef HD2D
+HD2D_OBJECTS := $(patsubst %.cpp, hd2d_%.o, $(notdir $(wildcard ../../hd2d/*.cpp ../../thirdparty/imgui/*.cpp)))
+ifdef HD2D_METAL
+HD2D_OBJECTS := $(HD2D_OBJECTS) hd2d_MetalGl.o hd2d_MetalShader.o
+endif
+HD2D_FLAGS := -w -I$(SOURCEDIR) -I../../thirdparty -I../../thirdparty/khronos -I../../thirdparty/imgui
+endif
+
 .PHONY: all clean
 
 all: libengine.a
 
-libengine.a: $(notdir $(patsubst %.cpp, %.o, $(wildcard $(SOURCEDIR)/*.cpp)))
+libengine.a: $(notdir $(patsubst %.cpp, %.o, $(wildcard $(SOURCEDIR)/*.cpp))) $(HD2D_OBJECTS)
 	$(AR) crvs $@ $^
 
 %.o: $(SOURCEDIR)/%.cpp
 	$(CXX) -c -MD $< $(CCFLAGS) $(CXXFLAGS) $(CPPFLAGS)
+
+hd2d_%.o: ../../hd2d/%.cpp
+	$(CXX) -c -MD -o $@ $< $(CCFLAGS) $(CXXFLAGS) $(CPPFLAGS) $(HD2D_FLAGS)
+
+hd2d_%.o: ../../hd2d/apple/%.cpp
+	$(CXX) -c -MD -o $@ $< $(CCFLAGS) $(CXXFLAGS) $(CPPFLAGS) $(HD2D_FLAGS)
+
+hd2d_%.o: ../../hd2d/apple/%.mm
+	$(CXX) -c -MD -o $@ $< -fobjc-arc $(CCFLAGS) $(CXXFLAGS) $(CPPFLAGS) $(HD2D_FLAGS)
+
+hd2d_%.o: ../../thirdparty/imgui/%.cpp
+	$(CXX) -c -MD -o $@ $< $(CCFLAGS) $(CXXFLAGS) $(CPPFLAGS) $(HD2D_FLAGS)
 
 include $(wildcard *.d)
 

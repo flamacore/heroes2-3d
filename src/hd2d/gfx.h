@@ -1,31 +1,31 @@
 // OpenGL helpers and the renderer's thread.
 #pragma once
-#define GLEW_STATIC
-#include "win.h"
+#include "gl.h"
 #include "scene.h"
 #include "config.h"
-#include <GL/glew.h>
-#include <GL/wglew.h>
-#include <initializer_list>
-#include <utility>
 namespace hd {
 
-struct Target {
-	GLuint fbo = 0, tex[8] = {}, depth = 0;
-	GLenum fmt[8] = {}, depth_fmt = 0;
-	int n = 0, w = 0, h = 0;
-	void resize(int w, int h);
-};
 float world_gpu_ms(bool again = false);  // the 3D picture on the graphics card, smoothed (while something asks: gfx.cpp); again: start over
 void hd_size(int& w, int& h);              // its size in pixels
-GLuint gl_texture(GLenum kind, GLenum fmt, int w, int h, int n = 1, int levels = 1); // with its room; no gl_has: there was none
-bool gl_has(GLuint texture);
-GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std::string>> stages);
-inline GLint L(GLuint p, const char* n) { return glGetUniformLocation(p, n); }
 
 void gfx_active(bool active);               // the game is in front, or another program
-bool gfx_start();                          // the game's window is there: the renderer's thread starts; false: no OpenGL 4.6
+bool gfx_start();                          // the game's window is there: the renderer's thread starts; false: no OpenGL for it
 void gfx_stop();
+void gfx_pause(bool away);                 // (a phone) another program takes the screen: nothing may be drawn until it is back
+// context.cpp: OpenGL in the game's window
+uint32_t context_flags();                  // what SDL has to make the window with
+bool context_prepare();                    // (the game's thread) the first and context_end the last thing to be called
+void context_end();
+bool context_create();                     // (the renderer's, as all below) false: there is none that is new enough
+void context_drop();
+void context_pause(bool away);
+void context_swap();
+void context_vsync(int on);
+void context_size(int& w, int& h);
+void context_mouse(int& x, int& y);        // where it is right now, if that can be asked
+bool context_shown();                      // not minimized
+void* context_window();                    // (any thread) the system's own name for it
+const std::string& context_offer();        // what there is instead
 void gfx_dump(const char* path, int what, bool wait = true); // (any thread) saves the next picture: 0 the screen, 1 + the layers under it
 void gfx_record(const char* path, int n, float fps); // (test) a clip, raw; gfx_recording: pictures still to come
 int gfx_recording();
@@ -34,9 +34,11 @@ double test_skip(double s); // (test) so many seconds later; what time it is
 extern bool g_bare;
 extern int g_out_w, g_out_h, g_out_x, g_out_y; // the picture's size, and its place in the window
 extern int g_game_w, g_game_h;             // the size of the game's own picture
-RECT picture_in(int w, int h);             // (host.cpp) its place in a window of that size
+struct Box { int left, top, right, bottom; };
+Box picture_in(int w, int h);             // (host.cpp) its place in a window of that size
 
 // hd.cpp (renderer's thread)
+void fs_pass(); // a triangle over all of the bound framebuffer
 struct Inst { float a[4], b[4], c[4], d[4], e[4], f[4], base[4]; }; // = CARD_VS
 void hd_init();
 GLuint hd_render(const World& a, const World& b, float t, int w, int h, double now); // from a toward b, t 0..1
@@ -65,6 +67,6 @@ void nature_draw(const MapData& m, const Siege& s, float night);
 
 // waves.cpp
 extern const char* FFT_WAVES_GLSL;
-bool fft_waves_update(double time, float amp);
+void fft_waves_update(double time);
 void fft_waves_bind(GLuint prog, int unit);
 }

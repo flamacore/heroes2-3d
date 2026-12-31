@@ -24,7 +24,25 @@ add_compile_options("$<$<COMPILE_LANG_AND_ID:C,AppleClang,Clang,GNU>:${GNU_CC_WA
 add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,AppleClang,Clang,GNU>:${GNU_CXX_WARN_OPTS}>")
 add_compile_options("$<$<OR:$<COMPILE_LANG_AND_ID:C,MSVC>,$<COMPILE_LANG_AND_ID:CXX,MSVC>>:${MSVC_CC_WARN_OPTS}>")
 
-add_library(engine STATIC ${LIBENGINE_SOURCES})
+# The 3D renderer
+option(ENABLE_3D "Build the 3D renderer (needs OpenGL 4.1 or OpenGL ES 3.2)" ON)
+if(ENABLE_3D)
+	file(GLOB HD2D_SOURCES CONFIGURE_DEPENDS ../hd2d/*.cpp ../thirdparty/imgui/*.cpp)
+	set_source_files_properties(${HD2D_SOURCES} PROPERTIES
+		COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>"
+		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty;${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/khronos;${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/imgui"
+		)
+endif(ENABLE_3D)
+
+add_library(engine STATIC ${LIBENGINE_SOURCES} ${HD2D_SOURCES})
+
+if(ENABLE_3D)
+	target_compile_definitions(engine PUBLIC HD2D)
+	target_include_directories(engine SYSTEM PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../hd2d>)
+	if(WIN32)
+		target_link_libraries(engine opengl32 gdi32 user32 winmm ole32)
+	endif(WIN32)
+endif(ENABLE_3D)
 
 target_compile_definitions(
 	engine

@@ -1,5 +1,6 @@
-# After every push: the zip for players, and fheroes2's own builds for all systems (without 3D, except those for Windows x64). All of them are
-# prereleases that the next push replaces. The weekly merge of upstream (3d_upstream.yml) is such a push, too.
+# After every push: the zip for players, and fheroes2's own builds for all systems (with 3D, except those for consoles and the browser). All of
+# them are prereleases that the next push replaces. The one for iOS only shows that it compiles. The weekly merge of upstream (3d_upstream.yml)
+# is such a push, too.
 name: Builds
 on:
   push:
@@ -49,3 +50,31 @@ jobs:
   android:
     name: Android
     uses: ./.github/workflows/android.yml
+  ios:
+    name: iOS
+    uses: ./.github/workflows/ios.yml
+  mac-pictures: # does it draw what it should? With the free demo of the game; the pictures are in the run's artifacts
+    name: Mac, pictures
+    runs-on: macos-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@v7
+    - uses: melusina-org/setup-macports@v1
+    - run: sudo port install -N libsdl2 libsdl2_mixer gettext
+    - run: script/demo/download_demo_version.sh .
+    - name: OpenGL
+      run: |
+        make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1
+        python3 tools/hd2d/pictures.py ./fheroes2 . pictures/opengl
+    - name: Metal, as on an iPhone
+      if: always()
+      run: |
+        rm -f src/dist/engine/hd2d_context.o
+        make -j "$(sysctl -n hw.logicalcpu)" HD2D_TEST=1 HD2D_METAL=1
+        python3 tools/hd2d/pictures.py ./fheroes2 . pictures/metal
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: mac-pictures
+        path: pictures

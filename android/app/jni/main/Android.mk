@@ -37,6 +37,8 @@ LOCAL_SRC_FILES := \
     $(wildcard $(MAIN_SRC_DIR)/*/*/*.cpp)
 LOCAL_SHARED_LIBRARIES := SDL2
 LOCAL_STATIC_LIBRARIES := engine
+# engine and hd2d need each other
+LOCAL_GROUP_STATIC_LIBRARIES := true
 LOCAL_CFLAGS := $(FHEROES2_C_WARN_OPTIONS)
 LOCAL_CPP_FEATURES := exceptions rtti
 LOCAL_CPPFLAGS := \

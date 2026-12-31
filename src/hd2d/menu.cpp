@@ -3,10 +3,10 @@
 #include "gfx.h"
 #include "rt.h"
 #include "imgui.h"
-#include "imgui_impl_opengl3.h"
 #include "host.h"
 #include <SDL.h>
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 namespace hd {
 
@@ -16,7 +16,7 @@ static bool s_ready;
 static ImFont* s_numbers;
 static int s_text;
 static float s_ui = 1;
-static POINT s_mouse;
+static struct { int x, y; } s_mouse;
 
 static ImGuiKey key_of(SDL_Keycode k)
 {
@@ -64,39 +64,39 @@ void menu_open(bool on)
 	g_menu = on;
 }
 
+static void font_texture();
 static void fonts(float scale)
 {
 	ImGuiIO& io = ImGui::GetIO();
-	if (s_ready) {
-		ImGui_ImplOpenGL3_DestroyFontsTexture();
-		io.Fonts->Clear();
-	}
+	io.Fonts->Clear();
 	s_ui = scale;
 	s_text = cfg.clear_text;
-	char windows[MAX_PATH];
-	GetWindowsDirectoryA(windows, MAX_PATH);
-	const std::string dir = std::string(windows) + "\\Fonts\\";
 	ImFontConfig fc;
 	if (s_text) fc.OversampleV = 2, fc.RasterizerMultiply = 1.07f;
-	auto load = [&](const char* name, float pixels, const ImWchar* range = nullptr) -> ImFont* {
-		const std::string path = dir + name;
-		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
-		return io.Fonts->AddFontFromFileTTF(path.c_str(), roundf(pixels * s_ui), &fc, range);
+	auto load = [&](std::initializer_list<const char*> names, float pixels, const ImWchar* range) -> ImFont* { // the system's own
+		const char* windows = getenv("windir");
+		for (const char* n : names) {
+			const std::string path = *n == '/' ? n : std::string(windows ? windows : "C:\\Windows") + "\\Fonts\\" + n;
+			if (FILE* f = fopen(path.c_str(), "rb")) { fclose(f); return io.Fonts->AddFontFromFileTTF(path.c_str(), roundf(pixels * s_ui), &fc, range); }
+		}
+		return nullptr;
 	};
 	static const ImWchar latin[] = { 32, 0x17f, 0 };
-	if (!load("segoeui.ttf", s_text ? 19.f : 18.f, latin)) {
+	if (!load({ "segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf", "/System/Library/Fonts/Core/Arial.ttf",
+		"/system/fonts/Roboto-Regular.ttf", "/system/fonts/NotoSans-Regular.ttf" }, s_text ? 19.f : 18.f, latin)) {
 		fc.SizePixels = 13 * s_ui;
 		io.Fonts->AddFontDefault(&fc);
 	}
 	static const ImWchar digits[] = { '0', '9', 0 };
-	s_numbers = s_text ? load("seguisb.ttf", 28, digits) : nullptr;
+	s_numbers = s_text ? load({ "seguisb.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/system/fonts/Roboto-Medium.ttf" }, 28, digits) : nullptr;
 	ImGuiStyle& st = ImGui::GetStyle();
 	st = ImGuiStyle();
 	ImGui::StyleColorsDark();
 	st.WindowRounding = st.FrameRounding = st.GrabRounding = st.TabRounding = 4;
 	st.Colors[ImGuiCol_WindowBg].w = .94f;
 	st.ScaleAllSizes(s_ui);
-	if (s_ready) ImGui_ImplOpenGL3_CreateFontsTexture();
+	font_texture();
 }
 
 static void labels(const World& f, int w, int h)
@@ -109,7 +109,7 @@ static void labels(const World& f, int w, int h)
 		const float size = s_text ? roundf(std::clamp(20.f * h / 996 * c.dist / far_, 13.f, 64.f)) : std::clamp(20.f * h / 996 * c.dist / far_, 11.f, 60.f);
 		const float X = floorf(u * w), Y = floorf(v * h);
 		char t[16];
-		sprintf_s(t, "%d", l.n);
+		snprintf(t, sizeof t, "%d", l.n);
 		ImFont* font = s_numbers ? s_numbers : ImGui::GetFont();
 		const ImVec2 e = font->CalcTextSizeA(size, 1e9f, 0, t);
 		const float a = std::max(floorf(e.x / 2 + size * .4f), size * .95f), b = floorf(size * .56f), k = std::max(size / 14, 1.f);
@@ -126,57 +126,67 @@ static void labels(const World& f, int w, int h)
 	}
 }
 
-// The labels of a mod: as large as the game's picture is, over their things wherever the camera has them, the nearest on top.
-// Where two would cover each other the one further away moves up.
-static void tags(const World& f, float k)
+// Dear ImGui's triangles into the bound framebuffer. (Its own code for that wants more of OpenGL than all our systems have.)
+static GLuint s_prog, s_verts, s_buf[2], s_font;
+static void font_texture()
 {
-	static std::shared_ptr<const Tags> up;
-	static GLuint tex;
-	const Tags& t = *f.tags;
-	if (up != f.tags) {
-		up = f.tags;
-		glDeleteTextures(1, &tex), glCreateTextures(GL_TEXTURE_2D, 1, &tex);
-		glTextureStorage2D(tex, 1, GL_RGB8, TAGS_W, t.h);
-		glTextureSubImage2D(tex, 0, 0, 0, TAGS_W, t.h, GL_BGRA, GL_UNSIGNED_BYTE, t.px.data());
-		glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR), glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	unsigned char* px;
+	int w, h;
+	ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+	glDeleteTextures(1, &s_font);
+	s_font = gl_texture(GL_TEXTURE_2D, GL_RGBA8, w, h);
+	glTextureParameteri(s_font, GL_TEXTURE_MIN_FILTER, GL_LINEAR), glTextureParameteri(s_font, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glTextureSubImage2D(s_font, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	ImGui::GetIO().Fonts->SetTexID((ImTextureID)(intptr_t)s_font);
+	ImGui::GetIO().Fonts->ClearTexData();
+}
+static void draw_menu()
+{
+	if (!s_prog) {
+		s_prog = gl_program("menu", { { GL_VERTEX_SHADER, R"(
+layout(location = 0) in vec4 a_at;
+layout(location = 1) in vec4 a_col;
+uniform vec2 u_size;
+out vec2 v_uv, v_at;
+out vec4 v_col;
+void main() { v_at = a_at.xy, v_uv = a_at.zw, v_col = a_col; gl_Position = vec4(a_at.x / u_size.x * 2.0 - 1.0, 1.0 - a_at.y / u_size.y * 2.0, 0.0, 1.0); }
+)" }, { GL_FRAGMENT_SHADER, R"(
+in vec2 v_uv, v_at;
+in vec4 v_col;
+layout(binding = 0) uniform sampler2D u_pic;
+uniform vec4 u_clip;
+out vec4 o;
+void main() { if (any(lessThan(v_at, u_clip.xy)) || any(greaterThanEqual(v_at, u_clip.zw))) discard; o = v_col * texture(u_pic, v_uv); }
+)" } });
+		glGenVertexArrays(1, &s_verts), glGenBuffers(2, s_buf);
 	}
-	const Camera& c = hd_camera();
-	const ImVec2 a(f.rx * k, f.ry * k), b((f.rx + f.rw) * k, (f.ry + f.rh) * k);
-	struct Box { float x, y, w, h, far_; int pic; };
-	std::vector<Box> all;
-	for (const Tag& g : t.at) {
-		float u, v, far_;
-		if (!camera_project(c, g.ax, g.ay, land_height(f.map->land[f.z], g.ax, g.ay), u, v, far_)) continue;
-		const float p = .5f / (tanf(c.fov / 2) * far_), W = t.pic[g.pic].w * k, H = t.pic[g.pic].h * k; // (a thing's picture stands there: camera_on_thing)
-		u += (g.x - g.ax) * p / c.aspect, v -= (g.ay - g.y) * thing_height() * p;
-		all.push_back({ a.x + u * (b.x - a.x) - W / 2, a.y + v * (b.y - a.y) - H / 2, W, H, far_, g.pic });
+	ImGui::Render();
+	const ImDrawData* d = ImGui::GetDrawData();
+	glUseProgram(s_prog), glUniform2f(L(s_prog, "u_size"), d->DisplaySize.x, d->DisplaySize.y);
+	glDisable(GL_DEPTH_TEST), glEnable(GL_BLEND), glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	glBindVertexArray(s_verts);
+	static std::vector<float> v; // (all floats: the Metal layer knows no others)
+	for (int n = 0; n < d->CmdListsCount; n++) {
+		const ImDrawList* l = d->CmdLists[n];
+		v.clear();
+		for (const ImDrawVert& p : l->VtxBuffer) {
+			v.insert(v.end(), { p.pos.x, p.pos.y, p.uv.x, p.uv.y });
+			for (int k = 0; k < 4; k++) v.push_back((p.col >> (8 * k) & 255) / 255.f);
+		}
+		glNamedBufferData(s_buf[0], v.size() * 4, v.data(), GL_STREAM_DRAW), glNamedBufferData(s_buf[1], l->IdxBuffer.Size * sizeof(ImDrawIdx), l->IdxBuffer.Data, GL_STREAM_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, s_buf[0]), glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s_buf[1]);
+		for (int k = 0; k < 2; k++) glEnableVertexAttribArray(k), glVertexAttribPointer(k, 4, GL_FLOAT, GL_FALSE, 32, (void*)(size_t)(k * 16));
+		for (const ImDrawCmd& c : l->CmdBuffer) {
+			glUniform4f(L(s_prog, "u_clip"), c.ClipRect.x, c.ClipRect.y, c.ClipRect.z, c.ClipRect.w);
+			glBindTextureUnit(0, (GLuint)(intptr_t)c.GetTexID());
+			glDrawElementsInstanced(GL_TRIANGLES, c.ElemCount, GL_UNSIGNED_SHORT, (void*)(size_t)(c.IdxOffset * sizeof(ImDrawIdx)), 1);
+		}
 	}
-	std::stable_sort(all.begin(), all.end(), [](const Box& p, const Box& q) { return p.far_ < q.far_; });
-	for (size_t i = 1; i < all.size(); i++) {
-		Box& o = all[i];
-		const float y = o.y;
-		for (size_t j = 0; j < i; j++)
-			if (const Box& q = all[j]; o.x < q.x + q.w + k && q.x < o.x + o.w + k && o.y < q.y + q.h + k && q.y < o.y + o.h + k) o.y = q.y - o.h - 2 * k, j = (size_t)-1;
-		if (y - o.y > 2.2f * o.h) o.y = y; // (too many)
-	}
-	ImDrawList* d = ImGui::GetBackgroundDrawList();
-	d->PushClipRect(a, b);
-	for (size_t i = all.size(); i--;) {
-		const Box& o = all[i];
-		const float x = roundf(o.x), y = roundf(o.y), e = 3 * k;
-		if (x >= b.x || y >= b.y || x + o.w <= a.x || y + o.h <= a.y) continue;
-		bool seen = true; // (no window over it)
-		for (int n = 0; n < 4 && seen; n++) seen = picture_is_map(std::clamp(n & 1 ? x + o.w : x, a.x + 1, b.x - 2) / ImGui::GetIO().DisplaySize.x, std::clamp(n & 2 ? y + o.h : y, a.y + 1, b.y - 2) / ImGui::GetIO().DisplaySize.y);
-		if (!seen) continue;
-		d->AddRectFilled(ImVec2(x + e, y + o.h), ImVec2(x + o.w + e, y + o.h + e), IM_COL32(0, 0, 0, 110));
-		d->AddRectFilled(ImVec2(x + o.w, y + e), ImVec2(x + o.w + e, y + o.h), IM_COL32(0, 0, 0, 110));
-		const TagPic& p = t.pic[o.pic];
-		d->AddImage((ImTextureID)(intptr_t)tex, ImVec2(x, y), ImVec2(x + o.w, y + o.h), ImVec2(0, (float)p.y / t.h), ImVec2((float)p.w / TAGS_W, (float)(p.y + p.h) / t.h));
-	}
-	d->PopClipRect();
+	glDisable(GL_BLEND);
 }
 
-void menu_frame(int w, int h, float fps, const World* on, float k) // (the renderer's thread) into the bound framebuffer
+void menu_frame(int w, int h, float fps, const World* on) // (the renderer's thread) into the bound framebuffer
 {
 	if (rt_dlss5_came()) { // the player said yes to it: on, with what it needs
 		cfg.dlss5 = 1;
@@ -184,38 +194,33 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		if (cfg.upscaler == 2) cfg.upscaler = 0;
 		if (!g_menu) config_save();
 	}
-	const bool fight = on && on->battle && !on->battle->labels.empty(), named = on && !on->battle && on->tags;
-	if (!g_menu && !fight && !named && !cfg.perf_overlay) return;
+	const bool fight = on && on->battle && !on->battle->labels.empty();
+	if (!g_menu && !fight && !cfg.perf_overlay) return;
 	std::lock_guard<std::mutex> l(s_mx);
-	const float scale = std::clamp(h / 1080.f, 1.f, 4.f);
+	const float scale = std::clamp(h / (g_mobile ? 620.f : 1080.f), 1.f, 4.f); // (a phone is small, and fingers are large)
 	const bool resize = !s_ready || scale != s_ui || s_text != cfg.clear_text;
 	if (!s_ready) {
 		ImGui::CreateContext();
 		ImGui::GetIO().IniFilename = nullptr;
 		ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
 		fonts(scale);
-		ImGui_ImplOpenGL3_Init("#version 460 core");
 		s_ready = true;
 	} else if (resize) fonts(scale);
 	ImGuiIO& io = ImGui::GetIO();
 	io.DisplaySize = ImVec2((float)w, (float)h);
-	static LARGE_INTEGER last;
-	LARGE_INTEGER q, hz;
-	QueryPerformanceCounter(&q), QueryPerformanceFrequency(&hz);
-	io.DeltaTime = std::clamp(float(q.QuadPart - last.QuadPart) / hz.QuadPart, 1e-4f, .2f);
+	static auto last = std::chrono::steady_clock::now();
+	const auto q = std::chrono::steady_clock::now();
+	io.DeltaTime = std::clamp(std::chrono::duration<float>(q - last).count(), 1e-4f, .2f);
 	last = q;
-	if (!g_test && g_hwnd) GetCursorPos(&s_mouse), ScreenToClient(g_hwnd, &s_mouse), s_mouse.x -= g_out_x, s_mouse.y -= g_out_y; // (the game looks at its messages 16 times a second)
+	if (int x = s_mouse.x + g_out_x, y = s_mouse.y + g_out_y; !g_test) context_mouse(x, y), s_mouse = { x - g_out_x, y - g_out_y }; // (the game looks at its messages 16 times a second)
 	io.AddMousePosEvent((float)s_mouse.x, (float)s_mouse.y);
 	io.MouseDrawCursor = g_menu && SDL_ShowCursor(SDL_QUERY) != SDL_ENABLE; // (the game hides it in the computer's turn)
-	ImGui_ImplOpenGL3_NewFrame();
-	io.Fonts->ClearTexData();
 	ImGui::NewFrame();
 	if (fight) labels(*on, w, h);
-	if (named) tags(*on, k);
 	if (cfg.perf_overlay) {
 		char text[128];
-		int n = sprintf_s(text, "%.0f fps   %.1f ms   %d x %d", fps, 1000 / std::max(fps, 1.f), w, h), w3, h3;
-		if (hd_size(w3, h3); world_gpu_ms() > 0) sprintf_s(text + n, sizeof text - n, "   3D: %d x %d in %.1f ms", w3, h3, world_gpu_ms());
+		int n = snprintf(text, sizeof text, "%.0f fps   %.1f ms   %d x %d", fps, 1000 / std::max(fps, 1.f), w, h), w3, h3;
+		if (hd_size(w3, h3); world_gpu_ms() > 0) snprintf(text + n, sizeof text - n, "   3D: %d x %d in %.1f ms", w3, h3, world_gpu_ms());
 		// A draw list has no hit box and cannot take keyboard focus.
 		auto* draw = ImGui::GetBackgroundDrawList();
 		const ImVec2 size = ImGui::CalcTextSize(text);
@@ -223,12 +228,12 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		draw->AddRectFilled({pad, pad}, {size.x + 3*pad, size.y + 3*pad}, IM_COL32(0,0,0,190), 3*scale);
 		draw->AddText({2*pad, 2*pad}, IM_COL32_WHITE, text);
 	}
-	if (!g_menu) { ImGui::Render(), ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData()); return; }
+	if (!g_menu) { draw_menu(); return; }
 	ImGui::SetNextWindowPos(ImVec2(w * .5f, h * .5f), ImGuiCond_Appearing, ImVec2(.5f, .5f));
 	bool open = true;
 	if (ImGui::Begin(NAME, &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-		ImGui::TextDisabled("%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war", fps);
-		ImGui::TextDisabled("%s", rt_status());
+		ImGui::TextDisabled(g_mobile ? "%.0f fps" : "%.0f fps   Ctrl+O or Esc closes   Ctrl+Shift+O: HD on/off   Ctrl+Shift+F: fog of war", fps);
+		if (*rt_status()) ImGui::TextDisabled("%s", rt_status());
 		static Config before; // (the first preset)
 		static bool undo;
 		ImGui::SetNextItemWidth(220 * s_ui);
@@ -257,6 +262,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 			bool tab = false;
 			for (int i = 0; i < N_OPTS; i++) {
 				const Opt& o = OPTS[i];
+				if (!config_shown(o)) continue;
 				if (!o.key) {
 					if (tab) ImGui::EndTabItem();
 					tab = ImGui::BeginTabItem(o.label);
@@ -281,7 +287,7 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 		ImGui::PopItemWidth();
 		ImGui::Separator();
 		if (ImGui::Button("Defaults")) {
-			cfg = Config();
+			cfg = config_defaults();
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Close")) open = false;
@@ -290,7 +296,6 @@ void menu_frame(int w, int h, float fps, const World* on, float k) // (the rende
 	}
 	ImGui::End();
 	if (!open) menu_open(false);
-	ImGui::Render();
-	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+	draw_menu();
 }
 }

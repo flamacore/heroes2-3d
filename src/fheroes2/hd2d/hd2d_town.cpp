@@ -92,7 +92,7 @@ namespace
         return hd2d::isActive() && hd::cfg.on != 0 && hd::cfg.town != 0 && hd::g_atlas_layers > 0;
     }
 
-    // The number of a town in towns.bin, its painting and the first of its pictures.
+    // The number of a town in TOWNS_BIN, its painting and the first of its pictures.
     struct Race3D
     {
         int type;
@@ -181,7 +181,7 @@ namespace
         }
     }
 
-    // Its number in towns.bin: every level of a mage guild has its own.
+    // Its number in TOWNS_BIN: every level of a mage guild has its own.
     int getId( const Drawing & drawing, const Race3D & race )
     {
         switch ( drawing.icn ) {

@@ -1,4 +1,4 @@
-// The passes of the two filters for the game's pictures (art.cpp), as compute shaders.
+// The passes of the two filters for the game's pictures (art.cpp).
 //
 // ScaleFX: Copyright (c) 2016 Sp00kyFox - ScaleFX@web.de
 // after its GLSL in HoMM3 HD+ mod: Copyright (c) 2026 baratorch
@@ -24,7 +24,7 @@
 // SOFTWARE.
 #pragma once
 namespace hd {
-static const char* const SCALEFX_CS[4] = {
+static const char* const SCALEFX_FS[4] = {
 R"(
 // Reference: http://www.compuphase.com/cmetric.htm
 float dist(vec3 A, vec3 B)
@@ -291,7 +291,7 @@ float between(mat4 m, float k1, float k2) // the middle of 4 x 4, m[row][column]
 float twice(ivec2 p) { ivec2 s = p & 1; return prev(p >> 1)[s.y * 2 + s.x]; } // a pixel of the doubled picture
 mat4 grid(ivec2 p, ivec2 x, ivec2 y) { mat4 m; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) m[j][i] = twice(p + i * x + j * y); return m; }
 )";
-static const char* const SUPER_XBR_CS[3] = {
+static const char* const SUPER_XBR_FS[3] = {
 R"(
 float bright(ivec2 p) // where there is nothing, as bright as what is next to it: no line along the outline
 {

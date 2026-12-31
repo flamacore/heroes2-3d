@@ -101,6 +101,22 @@ endif
 
 include Makefile.$(PLATFORM)
 
+# The 3D renderer (src/hd2d) needs OpenGL 4.1 or OpenGL ES 3.2. Its headers count as a system's: no warnings.
+ifneq (,$(filter $(PLATFORM),all bsd osx))
+ifndef FHEROES2_WITHOUT_3D
+export HD2D := 1
+CCFLAGS_FH2 := $(CCFLAGS_FH2) -DHD2D -isystem ../../hd2d
+ifdef HD2D_TEST
+CCFLAGS_FH2 := $(CCFLAGS_FH2) -DHD2D_TEST
+endif
+# A Mac with Metal instead of OpenGL, as on an iPhone
+ifdef HD2D_METAL
+CCFLAGS_FH2 := $(CCFLAGS_FH2) -DHD2D_METAL
+LDFLAGS := $(LDFLAGS) -framework Metal -framework QuartzCore -framework Foundation
+endif
+endif
+endif
+
 #
 # Build options for third-party libraries
 #

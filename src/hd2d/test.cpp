@@ -4,27 +4,35 @@
 #include "gfx.h"
 #include "host.h"
 #include <SDL.h>
+#ifdef _WIN32
+#include "win.h"
 #include <dbghelp.h>
 #include <psapi.h>
+#pragma comment(lib, "dbghelp.lib")
+#pragma comment(lib, "psapi.lib")
+#else
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <future>
 #include <mutex>
-#pragma comment(lib, "dbghelp.lib")
-#pragma comment(lib, "psapi.lib")
 namespace hd {
 
-static POINT s_mouse = { 5, 5 }; // in the game's pixels
-static POINT window_mouse()
+struct Point { int x, y; };
+static Point s_mouse = { 5, 5 }; // in the game's pixels
+static Point window_mouse()
 {
-	RECT r;
-	GetClientRect(g_hwnd, &r);
-	r = picture_in(r.right, r.bottom);
+	int w, h;
+	SDL_GetWindowSize(g_window, &w, &h);
+	const Box r = picture_in(w, h);
 	return { r.left + (s_mouse.x * 2 + 1) * (r.right - r.left) / (g_game_w * 2), r.top + (s_mouse.y * 2 + 1) * (r.bottom - r.top) / (g_game_h * 2) };
 }
 static uint32_t s_held; // the buttons
-static void motion() { const POINT p = window_mouse(); SDL_Event e = {}; e.type = SDL_MOUSEMOTION, e.motion.state = s_held, e.motion.x = p.x, e.motion.y = p.y; SDL_PushEvent(&e); }
-static void button(int b, bool down) { s_held = down ? s_held | SDL_BUTTON(b) : s_held & ~SDL_BUTTON(b); const POINT p = window_mouse(); SDL_Event e = {}; e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP, e.button.button = (uint8_t)b, e.button.state = down, e.button.clicks = 1, e.button.x = p.x, e.button.y = p.y; SDL_PushEvent(&e); }
+static void motion() { const Point p = window_mouse(); SDL_Event e = {}; e.type = SDL_MOUSEMOTION, e.motion.state = s_held, e.motion.x = p.x, e.motion.y = p.y; SDL_PushEvent(&e); }
+static void button(int b, bool down) { s_held = down ? s_held | SDL_BUTTON(b) : s_held & ~SDL_BUTTON(b); const Point p = window_mouse(); SDL_Event e = {}; e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP, e.button.button = (uint8_t)b, e.button.state = down, e.button.clicks = 1, e.button.x = p.x, e.button.y = p.y; SDL_PushEvent(&e); }
 static void key(SDL_Keycode k, int mod, bool down) { SDL_Event e = {}; e.type = down ? SDL_KEYDOWN : SDL_KEYUP, e.key.state = down, e.key.keysym.sym = k, e.key.keysym.mod = (uint16_t)mod; SDL_PushEvent(&e); }
 
 struct Ask { std::string line; std::promise<std::string> answer; };
@@ -56,16 +64,16 @@ static std::string command(const char* line)
 		if (*a) s_mouse = { atoi(a), atoi(b) };
 		motion();
 		if (o == "move") return "ok";
-		Sleep(60);
+		SDL_Delay(60);
 		if (o != "up" && o != "rup") button(n, true);
 		if (o == "down" || o == "rdown") return "ok";
-		Sleep(80);
+		SDL_Delay(80);
 		button(n, false);
 		return "ok";
 	}
 	if (o == "mdrag") { // from the mouse's place by a, b with the middle button
-		button(SDL_BUTTON_MIDDLE, true), Sleep(80);
-		for (int i = 1, x = s_mouse.x, y = s_mouse.y; i <= 10; i++, Sleep(30)) s_mouse = { x + atoi(a) * i / 10, y + atoi(b) * i / 10 }, motion();
+		button(SDL_BUTTON_MIDDLE, true), SDL_Delay(80);
+		for (int i = 1, x = s_mouse.x, y = s_mouse.y; i <= 10; i++, SDL_Delay(30)) s_mouse = { x + atoi(a) * i / 10, y + atoi(b) * i / 10 }, motion();
 		button(SDL_BUTTON_MIDDLE, false);
 		return "ok";
 	}
@@ -73,7 +81,20 @@ static std::string command(const char* line)
 		SDL_Keycode k = SDL_GetKeyFromName(a);
 		if (k == SDLK_UNKNOWN) return "no such key";
 		const int mod = (strstr(b, "ctrl") ? KMOD_LCTRL : 0) | (strstr(b, "shift") ? KMOD_LSHIFT : 0) | (strstr(b, "alt") ? KMOD_LALT : 0);
-		key(k, mod, true), Sleep(*c ? atoi(c) : 60), key(k, mod, false);
+		key(k, mod, true), SDL_Delay(*c ? atoi(c) : 60), key(k, mod, false);
+		return "ok";
+	}
+	if (o == "finger") { // finger 1|2 down|up|to X Y, in the game's pixels
+		int id = 0, x = 0, y = 0;
+		char what[8] = "";
+		sscanf(line, "%*s %d %7s %d %d", &id, what, &x, &y);
+		SDL_Event e = {};
+		e.type = *what == 'd' ? SDL_FINGERDOWN : *what == 'u' ? SDL_FINGERUP : SDL_FINGERMOTION, e.tfinger.touchId = 77, e.tfinger.fingerId = id;
+		int w, h;
+		SDL_GetWindowSize(g_window, &w, &h);
+		const Box r = picture_in(w, h);
+		e.tfinger.x = (r.left + (x + .5f) * (r.right - r.left) / g_game_w) / w, e.tfinger.y = (r.top + (y + .5f) * (r.bottom - r.top) / g_game_h) / h, e.tfinger.pressure = 1;
+		SDL_PushEvent(&e);
 		return "ok";
 	}
 	if (o == "wheel") { SDL_Event e = {}; e.type = SDL_MOUSEWHEEL, e.wheel.y = atoi(a); SDL_PushEvent(&e); return "ok"; }
@@ -98,18 +119,21 @@ static std::string command(const char* line)
 	if (o == "stats") return hd_stats();
 	if (o == "check") return land_check() && camera_check() && town_check() ? "ok" : "FAILED";
 	if (o == "win") {
-		RECT r, k;
-		GetWindowRect(g_hwnd, &r), GetClientRect(g_hwnd, &k);
-		sprintf_s(out, "%ld,%ld to %ld,%ld client %ldx%ld picture %d,%d %dx%d game %dx%d", r.left, r.top, r.right, r.bottom, k.right, k.bottom, g_out_x, g_out_y, g_out_w, g_out_h, g_game_w, g_game_h);
+		int x, y, w, h;
+		SDL_GetWindowPosition(g_window, &x, &y), SDL_GetWindowSize(g_window, &w, &h);
+		snprintf(out, sizeof out, "%d,%d to %d,%d client %dx%d picture %d,%d %dx%d game %dx%d", x, y, x + w, y + h, w, h, g_out_x, g_out_y, g_out_w, g_out_h, g_game_w, g_game_h);
 		return out;
 	}
-	if (o == "size") { SetWindowPos(g_hwnd, nullptr, 0, 0, atoi(a), atoi(b), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); return "ok"; }
+	if (o == "size") { SDL_SetWindowSize(g_window, atoi(a), atoi(b)); return "ok"; }
+	if (o == "pause") { gfx_pause(atoi(a)); return "ok"; } // (as when a phone shows another program)
+#ifdef _WIN32
 	if (o == "mem") {
 		PROCESS_MEMORY_COUNTERS_EX m = { sizeof m };
 		GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&m, sizeof m);
-		sprintf_s(out, "%zu MB in use, %zu MB its own", m.WorkingSetSize >> 20, m.PrivateUsage >> 20);
+		snprintf(out, sizeof out, "%zu MB in use, %zu MB its own", m.WorkingSetSize >> 20, m.PrivateUsage >> 20);
 		return out;
 	}
+#endif
 	if (o == "spot") { // where a tile is on the screen, in the game's pixels, and which tile the mouse would mean there
 		const auto w = scene_latest();
 		if (!w || w->battle || w->town) return "no map";
@@ -118,13 +142,14 @@ static std::string command(const char* line)
 		float u, v, far_, hx = x, hy = y;
 		if (!camera_project(cam, x, y, land_height(w->map->land[w->z], x, y), u, v, far_)) return "behind the camera";
 		const Spr* s = scene_hit(*w, cam, u, v, hx, hy);
-		sprintf_s(out, "%d %d %d %d %d", (int)(w->rx + u * w->rw), (int)(w->ry + v * w->rh), s != nullptr, (int)floorf(hx / 32), (int)floorf(hy / 32));
+		snprintf(out, sizeof out, "%d %d %d %d %d", (int)(w->rx + u * w->rw), (int)(w->ry + v * w->rh), s != nullptr, (int)floorf(hx / 32), (int)floorf(hy / 32));
 		return out;
 	}
-	if (o == "state") { const auto w = scene_latest(); sprintf_s(out, "%s menu %d", g_battle_shown ? "battle" : g_town_shown ? "town" : g_map_shown ? "map" : "flat", g_menu); return out; }
-	if (o == "quit") { logf("test: quit"); ExitProcess(0); }
+	if (o == "state") { const auto w = scene_latest(); snprintf(out, sizeof out, "%s menu %d", g_battle_shown ? "battle" : g_town_shown ? "town" : g_map_shown ? "map" : "flat", g_menu); return out; }
+	if (o == "quit") { logf("test: quit"); _Exit(0); }
 	return on_game(line);
 }
+#ifdef _WIN32
 static DWORD WINAPI pipe_thread(void*)
 {
 	const std::string name = std::string("\\\\.\\pipe\\h2hd_") + getenv("HD2D_TEST");
@@ -157,9 +182,15 @@ static LONG WINAPI crashed(EXCEPTION_POINTERS* x)
 	SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME), SymInitialize(me, nullptr, TRUE);
 	CONTEXT c = *x->ContextRecord;
 	STACKFRAME64 f = {};
+#ifdef _WIN64
+	constexpr DWORD machine = IMAGE_FILE_MACHINE_AMD64;
 	f.AddrPC.Offset = c.Rip, f.AddrFrame.Offset = c.Rbp, f.AddrStack.Offset = c.Rsp;
+#else
+	constexpr DWORD machine = IMAGE_FILE_MACHINE_I386;
+	f.AddrPC.Offset = c.Eip, f.AddrFrame.Offset = c.Ebp, f.AddrStack.Offset = c.Esp;
+#endif
 	f.AddrPC.Mode = f.AddrFrame.Mode = f.AddrStack.Mode = AddrModeFlat;
-	for (int i = 0; i < 30 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, me, GetCurrentThread(), &f, &c, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr) && f.AddrPC.Offset; i++) {
+	for (int i = 0; i < 30 && StackWalk64(machine, me, GetCurrentThread(), &f, &c, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr) && f.AddrPC.Offset; i++) {
 		char buf[sizeof(SYMBOL_INFO) + 256] = {};
 		auto* s = (SYMBOL_INFO*)buf;
 		s->SizeOfStruct = sizeof *s, s->MaxNameLen = 255;
@@ -180,5 +211,32 @@ void test_init()
 	CloseHandle(CreateThread(nullptr, 0, pipe_thread, nullptr, 0, nullptr));
 	logf("test: %s", getenv("HD2D_TEST"));
 }
+#else // the same on a socket: a path in /tmp
+static int pipe_thread(void*)
+{
+	sockaddr_un at = {};
+	at.sun_family = AF_UNIX;
+	snprintf(at.sun_path, sizeof at.sun_path, "/tmp/h2hd_%s", getenv("HD2D_TEST"));
+	unlink(at.sun_path);
+	const int s = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (bind(s, (sockaddr*)&at, sizeof at) || listen(s, 1)) { logf("test: no socket"); return 0; }
+	for (;;) {
+		const int p = accept(s, nullptr, nullptr);
+		std::string line;
+		for (char ch; read(p, &ch, 1) == 1;) {
+			if (ch != '\n') { line += ch; continue; }
+			const std::string r = command(line.c_str()) + "\n";
+			line.clear();
+			if (write(p, r.data(), r.size()) < 0) break;
+		}
+		close(p);
+	}
+}
+void test_init()
+{
+	SDL_DetachThread(SDL_CreateThread(pipe_thread, "test", nullptr));
+	logf("test: %s", getenv("HD2D_TEST"));
+}
+#endif
 }
 #endif
