@@ -141,6 +141,19 @@ void Interface::AdventureMap::redraw( const uint32_t force )
         if ( hideInterface && conf.ShowControlPanel() ) {
             _controlPanel._redraw();
         }
+
+        const fheroes2::Rect & area = _gameArea.GetROI();
+        fheroes2::Point topRight( area.x + area.width, area.y );
+        if ( hideInterface ) {
+            // The control panel or the radar may be at this place.
+            for ( const fheroes2::Rect & panel :
+                  { conf.ShowControlPanel() ? _controlPanel.GetArea() : fheroes2::Rect(), conf.ShowRadar() ? _radar.GetRect() : fheroes2::Rect() } ) {
+                if ( panel & ( topRight + fheroes2::Point( -2 * fheroes2::borderWidthPx, fheroes2::borderWidthPx ) ) ) {
+                    topRight.x = panel.x;
+                }
+            }
+        }
+        hd2d::drawMenuButton( topRight );
     }
 
     if ( ( hideInterface && conf.ShowRadar() ) || ( combinedRedraw & ( REDRAW_RADAR_CURSOR | REDRAW_RADAR ) ) ) {

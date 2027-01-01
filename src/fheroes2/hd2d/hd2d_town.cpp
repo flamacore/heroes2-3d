@@ -562,7 +562,12 @@ namespace hd2d
             return;
         }
 
-        LocalEvent::Get().mapMousePositions( []( const fheroes2::Point & point ) {
+        const bool isOnButton = processMenuButton();
+
+        LocalEvent::Get().mapMousePositions( [isOnButton]( const fheroes2::Point & point ) {
+            if ( isOnButton ) {
+                return fheroes2::Point{ -1, -1 };
+            }
             const fheroes2::Point & offset = town->offset;
             if ( fheroes2::Rect( offset.x, offset.y + hd::TOWN_H, dialogWidth, dialogHeight - hd::TOWN_H ) & point ) {
                 return point;
@@ -634,6 +639,7 @@ namespace hd2d
     {
         if ( town != nullptr && town->isShown ) {
             fillAround( keyColor );
+            drawMenuButton( { fheroes2::Display::instance().width(), 0 } );
             publish();
         }
     }

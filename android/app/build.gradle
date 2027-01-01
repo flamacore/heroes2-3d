@@ -79,7 +79,8 @@ android {
         }
 
         release {
-            signingConfig signingConfigs.release
+            // Heroes2 3D: without a key of its own it gets the one for tests. A debug build is not optimised.
+            signingConfig System.getenv('FHEROES2_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
         }
     }
 }

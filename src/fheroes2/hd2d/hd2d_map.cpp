@@ -27,6 +27,7 @@
 #include "icn.h"
 #include "image.h"
 #include "interface_gamearea.h"
+#include "localevent.h"
 #include "map_object_info.h"
 #include "maps.h"
 #include "maps_tiles.h"
@@ -42,6 +43,7 @@
 #include "skill.h"
 #include "spell.h"
 #include "til.h"
+#include "ui_button.h"
 #include "ui_object_rendering.h"
 #include "world.h"
 
@@ -1116,6 +1118,51 @@ namespace hd2d
         const int32_t tileX = static_cast<int32_t>( std::floor( x / tileSize ) );
         const int32_t tileY = static_cast<int32_t>( std::floor( y / tileSize ) );
         return ( tileX < 0 || tileY < 0 || tileX >= world.w() || tileY >= world.h() ) ? -1 : tileY * world.w() + tileX;
+    }
+
+    namespace
+    {
+        fheroes2::ButtonSprite menuButton;
+    }
+
+    void drawMenuButton( const fheroes2::Point & topRight )
+    {
+        if ( !isActive() || !hd::g_mobile ) {
+            return;
+        }
+
+        static bool isEvil = false;
+        if ( menuButton.area().width == 0 || isEvil != Settings::Get().isEvilInterfaceEnabled() ) {
+            isEvil = Settings::Get().isEvilInterfaceEnabled();
+
+            fheroes2::Sprite released;
+            fheroes2::Sprite pressed;
+            fheroes2::makeButtonSprites( released, pressed, "3D", { 54, 36 }, isEvil, ICN::UNKNOWN );
+            menuButton.setSprite( released, pressed );
+        }
+
+        const int32_t margin = 6;
+        menuButton.setPosition( topRight.x - margin - menuButton.area().width, topRight.y + margin );
+        menuButton.draw();
+    }
+
+    bool processMenuButton()
+    {
+        if ( !isActive() || !hd::g_mobile ) {
+            return false;
+        }
+
+        // A finger may miss it a little.
+        const fheroes2::Rect & button = menuButton.area();
+        const fheroes2::Rect area( button.x - 6, button.y - 6, button.width + 12, button.height + 12 );
+
+        LocalEvent & le = LocalEvent::Get();
+        menuButton.drawOnState( le.isMouseLeftButtonPressedAndHeldInArea( area ) );
+        if ( le.MouseClickLeft( area ) ) {
+            openSettings();
+        }
+
+        return le.isMouseCursorPosInArea( area );
     }
 }
 

@@ -28,6 +28,12 @@ namespace hd2d
     // The tile under a point of the screen, -1: none. Nothing: ask the flat map.
     std::optional<int32_t> getTileAt( const fheroes2::Rect & roi, const fheroes2::Point & point );
 
+    // The button that opens the settings of the 3D picture, on phones and tablets. The top right corner of the place for it is given.
+    void drawMenuButton( const fheroes2::Point & topRight );
+
+    // True: the mouse is on this button.
+    bool processMenuButton();
+
     // Something else was shown in 3D and is over: the map is behind the picture again.
     void showMapAgain();
 
@@ -46,6 +52,16 @@ namespace hd2d
     };
 #else
     inline bool drawMap( const Interface::GameArea & /* area */, fheroes2::Image & /* output */, const int /* flags */, const bool /* isEditor */ )
+    {
+        return false;
+    }
+
+    inline void drawMenuButton( const fheroes2::Point & /* topRight */ )
+    {
+        // Do nothing.
+    }
+
+    inline bool processMenuButton()
     {
         return false;
     }

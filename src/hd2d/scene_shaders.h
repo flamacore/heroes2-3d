@@ -349,6 +349,7 @@ vec4 cubicComp(vec2 t, vec2 sz) // Catmull-Rom in 9 bilinear looks: enlarged, th
 #define C(X, Y) textureLod(u_comp, vec2(X, Y), 0.0)
 	vec4 r = (C(t0.x, t0.y) * w0.x + C(t12.x, t0.y) * w12.x + C(t3.x, t0.y) * w3.x) * w0.y + (C(t0.x, t12.y) * w0.x + C(t12.x, t12.y) * w12.x + C(t3.x, t12.y) * w3.x) * w12.y +
 	         (C(t0.x, t3.y) * w0.x + C(t12.x, t3.y) * w12.x + C(t3.x, t3.y) * w3.x) * w3.y;
+#undef C // (the phone's compiler takes a later variable of this name for the macro)
 	return clamp(r, 0.0, 1.0);
 }
 vec3 bedAt(vec2 p) // the sand and stones under the water

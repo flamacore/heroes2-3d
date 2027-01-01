@@ -44,21 +44,21 @@ jobs:
         mkdir android/app/.keystore
         echo "$KEYSTORE_BASE64" | base64 -di > android/app/.keystore/fheroes2.keystore
     - name: Build debug AAB and APK
-      if: ${{ github.event_name == 'pull_request' || env.KEYSTORE_BASE64 == '' }}
+      if: ${{ github.event_name == 'pull_request' }}
       run: |
         cd android
         ./gradlew assembleDebug bundleDebug
         cp app/build/outputs/apk/debug/app-debug.apk ../fheroes2.apk
         cp app/build/outputs/bundle/debug/app-debug.aab ../fheroes2.aab
     - name: Build release AAB and APK
-      if: ${{ github.event_name == 'push' && env.KEYSTORE_BASE64 != '' }}
+      if: ${{ github.event_name == 'push' }}
       run: |
         cd android
         ./gradlew assembleRelease bundleRelease
         cp app/build/outputs/apk/release/app-release.apk ../fheroes2.apk
         cp app/build/outputs/bundle/release/app-release.aab ../fheroes2.aab
       env:
-        FHEROES2_KEYSTORE: .keystore/fheroes2.keystore
+        FHEROES2_KEYSTORE: ${{ env.KEYSTORE_BASE64 != '' && '.keystore/fheroes2.keystore' || '' }}
         FHEROES2_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         FHEROES2_KEY_ALIAS: release
         FHEROES2_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

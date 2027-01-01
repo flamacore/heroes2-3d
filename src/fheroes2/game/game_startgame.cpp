@@ -54,6 +54,7 @@
 #include "game_io.h"
 #include "game_mode.h"
 #include "game_over.h"
+#include "hd2d_map.h"
 #include "heroes.h"
 #include "icn.h"
 #include "image.h"
@@ -1395,6 +1396,10 @@ fheroes2::GameMode Interface::AdventureMap::HumanTurn( const bool isLoadedFromSa
                     resetCursorIfNoNeedToScroll();
 
                     res = _controlPanel.QueueEventProcessing();
+                }
+                // Cursor is over the button with the settings of the 3D picture
+                else if ( hd2d::processMenuButton() ) {
+                    resetCursorIfNoNeedToScroll();
                 }
                 else if ( !_gameArea.NeedScroll() ) {
                     // Cursor is over the game area

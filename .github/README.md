@@ -35,7 +35,7 @@ Windows may say that it protected your PC, because I don't pay for a certificate
 | iPhone, iPad | No download, because Apple wants every app signed. With a Mac you can [build it yourself](../docs/DEVELOPMENT.md#ios). |
 | Windows, 32-bit | [This zip](https://github.com/flamacore/heroes2-3d/releases/latest/download/heroes2-3d-windows-32bit.zip), over the game's folders as above. |
 
-I have tested Windows and Linux. The Mac version has only run on GitHub's own Macs, where its pictures look right, and nobody has tried it on a phone or tablet yet. If you do,
+I have tested Windows and Linux. The Mac version has only run on GitHub's own Macs, where its pictures look right, and the Android one on a single phone with an Adreno 750. If you try another,
 [tell me](https://github.com/flamacore/heroes2-3d/issues) how it went. GitHub also builds all of them after every change, [here](https://github.com/flamacore/heroes2-3d/releases/); nobody has tested those. The builds for the
 PS Vita, the Switch and the browser are fheroes2 as it is, without 3D.
 
@@ -63,6 +63,8 @@ a battlefield, the land around a town, the relief of the ground, the siege castl
 
 ## Recent changes
 
+- On phones and tablets a **3D** button beside the minimap and in the towns opens the settings.
+- The Android app draws the sea on phones with Qualcomm's Adreno graphics, and it is compiled with optimisation now, so the game loads faster.
 - The 3D picture is no longer for 64-bit Windows only. It is on Linux, Macs, Android, iPhones and 32-bit Windows, too.
 - On a touch screen, pinch to zoom, and turn a battle with two fingers.
 - OpenGL 4.1 is enough now instead of 4.6, so older graphics cards can do it as well.
@@ -106,7 +108,7 @@ The first version brought:
 | **Middle mouse button** | turns the view in battles; twice puts it back |
 | **F11** | screenshot |
 
-On a touch screen: pinch to zoom, move two fingers to turn the view in battles, and hold one finger while you tap with another for a right click. The settings are under *System Options > Graphics*.
+On a touch screen: pinch to zoom, move two fingers to turn the view in battles, and hold one finger while you tap with another for a right click. The **3D** button beside the minimap opens the settings; it is in the towns as well.
 
 ## Good to know
 
